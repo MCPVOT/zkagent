@@ -1,8 +1,8 @@
 {
   "repo": "MCPVOT/zkagent",
-  "generated_at": "2026-12-21T05:42:43Z",
-  "generated_pacific": "Dec 20, 2026 09:42 PM PST",
-  "since": "2026-12-20T08:00:00Z",
+  "generated_at": "2026-12-21T17:55:43Z",
+  "generated_pacific": "Dec 21, 2026 09:55 AM PST",
+  "since": "2026-12-21T08:00:00Z",
   "since_caption": "new since 12:00 AM Pacific (America/Los_Angeles)",
   "today_total": 0,
   "ranked_by": "merged_prs + reviews_given",
