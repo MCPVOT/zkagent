@@ -41,12 +41,15 @@
 #![deny(unsafe_code)]
 
 pub mod bundle;
+pub mod ceremony;
 pub mod disclosure;
 pub mod error;
 pub mod ops;
+pub mod session;
 pub mod wire;
 
 pub use bundle::{publish, verify_bundle, PublishedBundle};
+pub use ceremony::{ceremony_contribute, ceremony_init, ceremony_verify, CeremonyOutcome};
 pub use disclosure::{check_disclosure, disclose, Disclosure, PathStep};
 pub use error::ServiceError;
 pub use ops::{
@@ -54,6 +57,7 @@ pub use ops::{
     read_signed_policy, resolve_authority, setup, setup_random, verify, write_json, AuthorityKey,
     PolicySpec, ResolvedAuthority, SetupOutcome, VerifyOutcome,
 };
+pub use session::{merkle_root, verify_session, SessionOutcome, ZERO_ROOT};
 // Re-exported so a host needs ONE dependency, not three, to read a verdict.
 pub use zkagent_verifier::{RejectReason, Verdict};
 // The artifact types and the block sources, re-exported for the same reason: a

@@ -225,6 +225,30 @@ zkagent verify-bundle --manifest attestation.json --blocks blocks/ --now 1600
 # ACCEPT
 ```
 
+## Sessions longer than one receipt
+
+The circuit has eight action slots, so a longer session chains several receipts. A host
+writes an index (`session.json`) beside them — ordered rows, the totals, and a sha256
+Merkle root over the receipts' trace roots. The index is not signed; nothing in it can be,
+because every number is either copied from a receipt or recomputed. Checking it means
+re-reading the receipts:
+
+```bash
+zkagent verify-session --index session.json --json
+# {"verdict":"accept","receipt_count":2,"total":17,"action_count":9,"root":"…","problems":[]}
+```
+
+It re-checks order (ascending `execution_id`), the receipt path (may not leave the index's
+directory), each receipt's `trace_root`, `total_amount`, `action_count` and `execution_id`,
+the sums, and recomputes the root from the receipt files rather than trusting the stored
+one. Any disagreement is a reject with `reason_code: "session_mismatch"` and every problem
+listed. The rule is the same one a re-implementation needs: leaf =
+`sha256(trace_root bytes)`, node = `sha256(left || right)`, odd node promoted unchanged,
+empty = 64 zero hex.
+
+An MCP harness gets the same check as one tool call: `zkagent_verify_session`
+with `{"index_path": "…/session.json"}`.
+
 ## Which version am I running?
 
 Three different things are called "version" in this project, and mixing them up

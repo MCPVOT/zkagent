@@ -15,6 +15,58 @@
 
 ### Added
 
+- `zkagent verify-session --index session.json [--json]` — cross-check a session index
+  against the receipts it names: ordering, path containment, every field, the sums, and the
+  sha256 Merkle root recomputed from the receipt files. Accept exits 0, a disagreement exits
+  1 with `reason_code: "session_mismatch"` and the problems listed, an unreadable index
+  exits 2. The decision lives in `zkagent-service::session::verify_session` so every shell
+  gets the same rule; 9 unit tests cover the root construction, a tampered root, an
+  out-of-order row, a wrong root, path escape, totals, and an unreadable index.
+- the MCP server exposes the same check as `zkagent_verify_session` (`{"index_path": …}`),
+  with a test that a matching index accepts and a tampered total rejects with
+  `session_mismatch`.
+- `setup` output now carries `vk_sha256` and `pk_sha256`, so a deployment can pin the
+  verifying key (a substituted or re-generated key pair shows in one comparison); the CLI
+  prints `--json` for setup too. `docs/CEREMONY.md` is the plan for the multi-party trusted
+  setup, what a contribution transcript is, and what is not implemented yet.
+- `zkagent-proofs::setup_with_tau(circuit, SetupScalars, g1, g2)` — ark-groth16's
+  `generate_parameters_with_qap` with `t` as an argument instead of sampled inside the
+  crate. This is the first piece a ceremony builds on. Tested for parity against the
+  crate's own generator at the same tau (every field byte-equal), for a proof that
+  verifies, and for a tau inside the evaluation domain being refused.
+- `zkagent-proofs::PowersOfTau` — phase 1 of the ceremony: a table of `τ^i` in G1 and G2
+  with `init`, `contribute(tau)` (multiplies entry `i` by `τ^i`, refuses zero) and
+  `verify()` (sampled pairing check `e(g1[i], g2[0]) == e(g1[0], g2[i])`). Five tests:
+  two contributions multiply to one secret, a contributed table verifies, zero is
+  refused, a tampered entry fails. Tables also serialise (`to_bytes` / `from_bytes`,
+  `fingerprint()`), and a `Transcript` chains one `TranscriptEntry` per contribution
+  (`seq`, `contributor`, `note`, `at`, `table_sha256`, `prev`, `hash`) with a `verify`
+  that re-checks numbering, the chain and the table's fingerprint — plus a JSON round-trip.
+- `zkagent ceremony init|contribute|verify` — the phase-1 ceremony as three CLI steps over
+  two files (`--table pot.bin`, `--transcript transcript.json`). `contribute` draws its tau
+  from OS entropy and writes nothing if the table fails its pairing check; `verify` is
+  read-only and exits 0 accept / 1 reject / 2 unreadable, with `--json` giving the usual
+  verdict document plus `len`, `fingerprint`, `entries`, `head` and `problems`.
+- `PowersOfTau::lagrange_g1(n)` / `lagrange_g2(n)` — the Lagrange basis in the exponent,
+  computed with an inverse FFT over group points. This is the "prepare phase 2" step that
+  turns monomial powers of τ into the Lagrange evaluations the QAP is written in; both
+  groups match the closed form `L_k(τ) = (1/n) Σ_j ω^{-kj} τ^j` in tests.
+- `qap_evaluations(circuit, table)` — the QAP polynomials at τ in the exponent for every
+  variable (`u_g1`, `v_g1`, `v_g2`, `w_g1`) from the R1CS matrices and the Lagrange points,
+  with libsnark's `u_{num_constraints + i}(τ)` term for the instance variables. Matches
+  `LibsnarkReduction::instance_map_with_evaluation` on the real circuit (release-only test,
+  ignored in debug because it takes ~22 s).
+- `finalize_keys(table, qap_evaluations, alpha, beta, gamma, delta)` — assembles the
+  Groth16 key pair from a finished powers-of-tau table and the QAP points, with
+  `[τ^i·Z(τ)] = [τ^{n+i}] − [τ^i]` for the `h` query (the table must hold `2n − 1` powers).
+  Asserted field-by-field equal to `setup_with_tau` at the same τ and scalars in the
+  release-only test.
+- `KeyComponents` — a phase-2 key in split form so a contribution is scalar multiplication
+  only (`βu/γ`, `αv/γ`, `w/γ` scaled by `b/c`, `a/c`, `1/c`; the δ side by `b/d`, `a/d`,
+  `1/d`; `h·1/d`). `contribute(a, b, c, d)` then `to_proving_key()`; asserted equal to a
+  direct `setup_with_tau` at the multiplied scalars.
+- `KeyComponents::to_bytes` / `from_bytes` — the component key serialises and round-trips
+  (asserted in the release test).
 - `CHANGELOG.md`, `VERSIONING.md`, and the version consistency gate in CI.
 - a project mark: SVG, PNG 16 through 512, and an `.ico`.
 - `.mailmap` and `AUTHORS`; one author is one identity again (45 commits, one row).

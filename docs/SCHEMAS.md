@@ -61,6 +61,17 @@ never appears in an artifact.
 | `created_key_file` | `bool` | Whether a new key file was created during this call. |
 | `warning` | `Option<String>` | A warning the host should show the user, if any. |
 
+## `CeremonyOutcome`
+
+| field | type | meaning |
+| --- | --- | --- |
+| `ok` | `bool` | True when the step left a table that passes its consistency check. |
+| `len` | `usize` | Number of powers in the table. |
+| `fingerprint` | `String` | sha256 of the table after this step. |
+| `entries` | `usize` | Number of transcript entries. |
+| `head` | `String` | The transcript's head hash. |
+| `problems` | `Vec<String>` | Every problem found (empty when `ok`). |
+
 ## `CircuitRef`
 
 | field | type | meaning |
@@ -80,6 +91,23 @@ never appears in an artifact.
 | `leaf_digest` | `u64` | The revealed trace digest. |
 | `root` | `String` | The root this path walks to, hex-encoded little-endian. |
 | `path` | `Vec<PathStep>` | Sibling hashes, leaf level first. |
+
+## `KeyComponents`
+
+| field | type | meaning |
+| --- | --- | --- |
+| `alpha_g1` | `G1Affine` | `[α]_1`. |
+| `beta_g1` | `G1Affine` | `[β]_1`. |
+| `beta_g2` | `G2Affine` | `[β]_2`. |
+| `gamma_g2` | `G2Affine` | `[γ]_2`. |
+| `delta_g1` | `G1Affine` | `[δ]_1`. |
+| `delta_g2` | `G2Affine` | `[δ]_2`. |
+| `gamma_abc` | `Vec<[G1Affine; 3]>` | Per instance variable: `[βu/γ, αv/γ, w/γ]`. |
+| `l_query` | `Vec<[G1Affine; 3]>` | Per witness variable: `[βu/δ, αv/δ, w/δ]`. |
+| `h_query` | `Vec<G1Affine>` | `[τ^i·Z(τ)/δ]`. |
+| `a_query` | `Vec<G1Affine>` | The `a` query (depends only on τ). |
+| `b_g1_query` | `Vec<G1Affine>` | The `b` query in G1 (depends only on τ). |
+| `b_g2_query` | `Vec<G2Affine>` | The `b` query in G2 (depends only on τ). |
 
 ## `Keys`
 
@@ -142,6 +170,13 @@ never appears in an artifact.
 | `chain_id` | `u64` | Chain id. |
 | `targets` | `Vec<u64>` | Allowed target ids. |
 
+## `PowersOfTau`
+
+| field | type | meaning |
+| --- | --- | --- |
+| `g1` | `Vec<G1Affine>` | G1 powers. |
+| `g2` | `Vec<G2Affine>` | G2 powers. |
+
 ## `ProofBytes`
 
 | field | type | meaning |
@@ -163,6 +198,17 @@ never appears in an artifact.
 | --- | --- | --- |
 | `manifest` | `AttestationManifest` | The manifest, naming every artifact by CID. |
 | `blocks` | `Vec<(String` | `(cid, bytes)` for each artifact, ready to hand to a block store. |
+
+## `QapEvaluations`
+
+| field | type | meaning |
+| --- | --- | --- |
+| `domain_size` | `usize` | The evaluation-domain size `n` (a power of two above constraints + instances). |
+| `num_instance_variables` | `usize` | Number of instance variables (public inputs plus the constant one). |
+| `u_g1` | `Vec<G1Affine>` | `[u_i(τ)]_1`, one per variable. |
+| `v_g1` | `Vec<G1Affine>` | `[v_i(τ)]_1`, one per variable. |
+| `v_g2` | `Vec<G2Affine>` | `[v_i(τ)]_2`, one per variable. |
+| `w_g1` | `Vec<G1Affine>` | `[w_i(τ)]_1`, one per variable. |
 
 ## `Receipt`
 
@@ -205,6 +251,18 @@ never appears in an artifact.
 | `created_key_file` | `bool` | Whether a key file was created during this call. |
 | `warning` | `Option<String>` | A warning the host should show the user, if any.  The service never prints; it hands the message back so every shell can decide how to surface it. |
 
+## `SessionOutcome`
+
+| field | type | meaning |
+| --- | --- | --- |
+| `ok` | `bool` | True when every check passed. |
+| `root` | `String` | The root recomputed from the receipts, when every row was readable. |
+| `stored_root` | `String` | The root the index claims. |
+| `total` | `u64` | Sum of the receipts' totals. |
+| `action_count` | `u64` | Sum of the receipts' action counts. |
+| `receipt_count` | `usize` | Number of rows that read cleanly. |
+| `problems` | `Vec<String>` | Every disagreement, in the order found. Empty iff `ok`. |
+
 ## `SetupOutcome`
 
 | field | type | meaning |
@@ -212,6 +270,18 @@ never appears in an artifact.
 | `keys_dir` | `PathBuf` | Directory the key pair was written to. |
 | `verifying_key_bytes` | `usize` | Size of the verifying key, bytes. |
 | `proving_key_bytes` | `usize` | Size of the proving key, bytes. |
+| `vk_sha256` | `String` | sha256 of `vk.bin` as 64 hex chars. A deployment pins this: a different verifying key (from a re-run setup or a ceremony) is then visible in one comparison. |
+| `pk_sha256` | `String` | sha256 of `pk.bin` as 64 hex chars. |
+
+## `SetupScalars`
+
+| field | type | meaning |
+| --- | --- | --- |
+| `tau` | `CircuitField` | The evaluation point (τ). |
+| `alpha` | `CircuitField` | The alpha blinding factor. |
+| `beta` | `CircuitField` | The beta blinding factor. |
+| `gamma` | `CircuitField` | The gamma blinding factor. |
+| `delta` | `CircuitField` | The delta blinding factor. |
 
 ## `SignatureBytes`
 
@@ -233,6 +303,24 @@ never appears in an artifact.
 | --- | --- | --- |
 | `sibling` | `CircuitField` | The other child of this level's parent. |
 | `node_is_left` | `bool` | True when the proven node is the parent's left child. |
+
+## `Transcript`
+
+| field | type | meaning |
+| --- | --- | --- |
+| `entries` | `Vec<TranscriptEntry>` | The entries in order. |
+
+## `TranscriptEntry`
+
+| field | type | meaning |
+| --- | --- | --- |
+| `seq` | `usize` | 0-based position in the chain. |
+| `contributor` | `String` | Who contributed (a name, a pubkey, anything the ceremony agrees on). |
+| `note` | `String` | Free-form note, e.g. the attestation text. |
+| `at` | `u64` | When, unix seconds. Caller-supplied: the verifier has no clock of its own. |
+| `table_sha256` | `String` | sha256 of the table after this contribution. |
+| `prev` | `String` | The hash of the previous entry, or [`GENESIS`]. |
+| `hash` | `String` | The hash of this entry's canonical JSON without `hash`. |
 
 ## `VerifiedBundle`
 

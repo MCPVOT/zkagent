@@ -198,6 +198,13 @@ enum Command {
         #[arg(long)]
         blocks: PathBuf,
     },
+    /// Run a phase-1 trusted-setup ceremony over files: powers of tau, contributions,
+    /// transcript. Phase 2 (turning the table into pk.bin/vk.bin) is not built yet.
+    Ceremony {
+        /// The ceremony step.
+        #[command(subcommand)]
+        action: CeremonyAction,
+    },
     /// Verify a bundle by its manifest, fetching each artifact by CID.
     VerifyBundle {
         /// The manifest (attestation.json).
@@ -212,6 +219,57 @@ enum Command {
         /// Persistent set of accepted execution ids.
         #[arg(long)]
         seen: Option<PathBuf>,
+    },
+    /// Verify a session index against the receipts it lists.
+    ///
+    /// Re-reads every receipt `session.json` names, compares each field, recomputes the
+    /// sha256 Merkle root over the trace roots and refuses any disagreement. Exit codes
+    /// match `verify`: 0 accept, 1 reject, 2 could not verify.
+    VerifySession {
+        /// The session index file (`session.json`).
+        #[arg(long)]
+        index: PathBuf,
+    },
+}
+
+/// The steps of a powers-of-tau ceremony.
+#[derive(Subcommand)]
+enum CeremonyAction {
+    /// Start a table of powers of tau and an empty transcript.
+    Init {
+        /// Path of the table file to create.
+        #[arg(long)]
+        table: PathBuf,
+        /// Path of the transcript file to create.
+        #[arg(long)]
+        transcript: PathBuf,
+        /// Number of powers (at least 8,192 for this circuit's domain).
+        #[arg(long, default_value_t = 8192)]
+        len: usize,
+    },
+    /// Add one contribution: a fresh tau from OS entropy, applied to every entry.
+    Contribute {
+        /// Path of the table file to rewrite.
+        #[arg(long)]
+        table: PathBuf,
+        /// Path of the transcript file to append to.
+        #[arg(long)]
+        transcript: PathBuf,
+        /// Who is contributing (a name or a pubkey the ceremony agrees on).
+        #[arg(long)]
+        contributor: String,
+        /// A free-form note recorded with the entry.
+        #[arg(long, default_value = "")]
+        note: String,
+    },
+    /// Check the table's pairing consistency and the transcript chain.
+    Verify {
+        /// Path of the table file.
+        #[arg(long)]
+        table: PathBuf,
+        /// Path of the transcript file.
+        #[arg(long)]
+        transcript: PathBuf,
     },
 }
 
@@ -271,12 +329,25 @@ fn run() -> Result<ExitCode, String> {
                 None => zkagent_service::setup_random(&out),
             }
             .map_err(|e| e.to_string())?;
-            println!(
-                "setup complete: {} (vk {} B, pk {} B)",
-                outcome.keys_dir.display(),
-                outcome.verifying_key_bytes,
-                outcome.proving_key_bytes
-            );
+            if json_out {
+                let doc = serde_json::json!({
+                    "keys_dir": outcome.keys_dir.display().to_string(),
+                    "verifying_key_bytes": outcome.verifying_key_bytes,
+                    "proving_key_bytes": outcome.proving_key_bytes,
+                    "vk_sha256": outcome.vk_sha256,
+                    "pk_sha256": outcome.pk_sha256,
+                    "setup": "single-party (not a ceremony)",
+                });
+                println!("{doc}");
+            } else {
+                println!(
+                    "setup complete: {} (vk {} B, pk {} B)\nvk_sha256 {}",
+                    outcome.keys_dir.display(),
+                    outcome.verifying_key_bytes,
+                    outcome.proving_key_bytes,
+                    outcome.vk_sha256
+                );
+            }
             Ok(ExitCode::SUCCESS)
         }
 
@@ -475,6 +546,106 @@ fn run() -> Result<ExitCode, String> {
                 &outcome.verdict,
                 Some(receipt.execution_id),
             ))
+        }
+
+        Command::VerifySession { index } => {
+            let outcome = zkagent_service::verify_session(&index).map_err(|e| e.to_string())?;
+            if json_out {
+                let doc = serde_json::json!({
+                    "verdict": if outcome.ok { "accept" } else { "reject" },
+                    "reason_code": if outcome.ok { serde_json::Value::Null } else { serde_json::json!("session_mismatch") },
+                    "reason": if outcome.ok { serde_json::Value::Null } else { serde_json::json!(outcome.problems.first().cloned().unwrap_or_default()) },
+                    "execution_id": serde_json::Value::Null,
+                    "format": zkagent_service::FORMAT_VERSION,
+                    "root": outcome.root,
+                    "stored_root": outcome.stored_root,
+                    "total": outcome.total,
+                    "action_count": outcome.action_count,
+                    "receipt_count": outcome.receipt_count,
+                    "problems": outcome.problems,
+                });
+                println!("{doc}");
+            } else if outcome.ok {
+                println!(
+                    "ACCEPT: {} receipt(s), total {}, root {}",
+                    outcome.receipt_count, outcome.total, outcome.root
+                );
+            } else {
+                println!("REJECT: the session index does not match its receipts");
+                for problem in &outcome.problems {
+                    println!("  - {problem}");
+                }
+            }
+            Ok(if outcome.ok {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            })
+        }
+
+        Command::Ceremony { action } => {
+            let (outcome, step) = match action {
+                CeremonyAction::Init {
+                    table,
+                    transcript,
+                    len,
+                } => (
+                    zkagent_service::ceremony_init(&table, &transcript, len)
+                        .map_err(|e| e.to_string())?,
+                    "init",
+                ),
+                CeremonyAction::Contribute {
+                    table,
+                    transcript,
+                    contributor,
+                    note,
+                } => (
+                    zkagent_service::ceremony_contribute(
+                        &table,
+                        &transcript,
+                        &contributor,
+                        &note,
+                        now_unix(),
+                    )
+                    .map_err(|e| e.to_string())?,
+                    "contribute",
+                ),
+                CeremonyAction::Verify { table, transcript } => (
+                    zkagent_service::ceremony_verify(&table, &transcript)
+                        .map_err(|e| e.to_string())?,
+                    "verify",
+                ),
+            };
+            if json_out {
+                let doc = serde_json::json!({
+                    "step": step,
+                    "verdict": if outcome.ok { "accept" } else { "reject" },
+                    "reason_code": if outcome.ok { serde_json::Value::Null } else { serde_json::json!("ceremony_mismatch") },
+                    "reason": if outcome.ok { serde_json::Value::Null } else { serde_json::json!(outcome.problems.first().cloned().unwrap_or_default()) },
+                    "format": zkagent_service::FORMAT_VERSION,
+                    "len": outcome.len,
+                    "fingerprint": outcome.fingerprint,
+                    "entries": outcome.entries,
+                    "head": outcome.head,
+                    "problems": outcome.problems,
+                });
+                println!("{doc}");
+            } else if outcome.ok {
+                println!(
+                    "ceremony {step}: ok ({} powers, {} entries, fingerprint {})",
+                    outcome.len, outcome.entries, outcome.fingerprint
+                );
+            } else {
+                println!("ceremony {step}: REJECT");
+                for problem in &outcome.problems {
+                    println!("  - {problem}");
+                }
+            }
+            Ok(if outcome.ok {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            })
         }
 
         Command::Disclose {
