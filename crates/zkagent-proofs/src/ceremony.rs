@@ -221,6 +221,78 @@ impl PowersOfTau {
     }
 }
 
+/// Assemble the Groth16 key pair from the QAP evaluations and the four blinding
+/// scalars, exactly as `setup_with_tau` would for the same τ, α, β, γ, δ.
+///
+/// The `h` query needs powers beyond `n`: `[τ^i·Z(τ)] = [τ^{n+i}] − [τ^i]`, so the table
+/// must hold at least `2n − 1` powers (the snarkjs ptau tables are sized `2n` for this).
+pub fn finalize_keys(
+    table: &PowersOfTau,
+    q: &QapEvaluations,
+    alpha: Fr,
+    beta: Fr,
+    gamma: Fr,
+    delta: Fr,
+) -> Result<ark_groth16::ProvingKey<Bn254>, String> {
+    use ark_groth16::{ProvingKey, VerifyingKey};
+
+    let n = q.domain_size;
+    if table.g1.len() < 2 * n - 1 || table.g2.len() < 2 * n - 1 {
+        return Err(format!(
+            "the table has {} powers; {n} needs at least {} for phase 2",
+            table.g1.len(),
+            2 * n - 1
+        ));
+    }
+    let gamma_inv = gamma.inverse().ok_or("gamma is zero")?;
+    let delta_inv = delta.inverse().ok_or("delta is zero")?;
+    let n_vars = q.u_g1.len();
+
+    let gamma_abc: Vec<G1Affine> = (0..q.num_instance_variables)
+        .map(|i| {
+            let acc = G1Projective::from(q.u_g1[i]) * beta
+                + G1Projective::from(q.v_g1[i]) * alpha
+                + G1Projective::from(q.w_g1[i]);
+            (acc * gamma_inv).into_affine()
+        })
+        .collect();
+    let l_query: Vec<G1Affine> = (q.num_instance_variables..n_vars)
+        .map(|i| {
+            let acc = G1Projective::from(q.u_g1[i]) * beta
+                + G1Projective::from(q.v_g1[i]) * alpha
+                + G1Projective::from(q.w_g1[i]);
+            (acc * delta_inv).into_affine()
+        })
+        .collect();
+    // [τ^i·Z(τ)] = [τ^{n+i}] − [τ^i], then divide by δ.
+    let h_query: Vec<G1Affine> = (0..n - 1)
+        .map(|i| {
+            let z_tau_power = G1Projective::from(table.g1[n + i]) - G1Projective::from(table.g1[i]);
+            (z_tau_power * delta_inv).into_affine()
+        })
+        .collect();
+
+    let generator_g1 = G1Projective::generator();
+    let generator_g2 = G2Projective::generator();
+    let vk = VerifyingKey::<Bn254> {
+        alpha_g1: (generator_g1 * alpha).into_affine(),
+        beta_g2: (generator_g2 * beta).into_affine(),
+        gamma_g2: (generator_g2 * gamma).into_affine(),
+        delta_g2: (generator_g2 * delta).into_affine(),
+        gamma_abc_g1: gamma_abc,
+    };
+    Ok(ProvingKey {
+        vk,
+        beta_g1: (generator_g1 * beta).into_affine(),
+        delta_g1: (generator_g1 * delta).into_affine(),
+        a_query: q.u_g1.clone(),
+        b_g1_query: q.v_g1.clone(),
+        b_g2_query: q.v_g2.clone(),
+        h_query,
+        l_query,
+    })
+}
+
 /// The QAP polynomials evaluated at τ, in the exponent, one entry per variable
 /// (`[u_i(τ)]_1`, `[v_i(τ)]_1`, `[v_i(τ)]_2`, `[w_i(τ)]_1`).
 ///
@@ -230,6 +302,10 @@ impl PowersOfTau {
 /// combinations of the ceremony's points.
 #[derive(Debug, Clone)]
 pub struct QapEvaluations {
+    /// The evaluation-domain size `n` (a power of two above constraints + instances).
+    pub domain_size: usize,
+    /// Number of instance variables (public inputs plus the constant one).
+    pub num_instance_variables: usize,
     /// `[u_i(τ)]_1`, one per variable.
     pub u_g1: Vec<G1Affine>,
     /// `[v_i(τ)]_1`, one per variable.
@@ -316,6 +392,8 @@ where
     }
 
     Ok(QapEvaluations {
+        domain_size,
+        num_instance_variables: matrices.num_instance_variables,
         u_g1: u.into_iter().map(|p| p.into_affine()).collect(),
         v_g1: v.into_iter().map(|p| p.into_affine()).collect(),
         v_g2: v2.into_iter().map(|p| p.into_affine()).collect(),
@@ -660,7 +738,7 @@ mod tests {
                 .unwrap()
                 .size();
 
-        let mut table = PowersOfTau::init(domain_size);
+        let mut table = PowersOfTau::init(2 * domain_size);
         assert!(table.contribute(tau));
         let q = qap_evaluations(build_circuit(&policy, &receipt, &actions), &table).unwrap();
 
@@ -686,5 +764,36 @@ mod tests {
             let want = (G1Projective::generator() * c[i]).into_affine();
             assert_eq!(*point, want, "w[{i}]");
         }
+
+        // The assembled key pair equals what the single-party generator produces at the
+        // same tau and the same four scalars.
+        let alpha = Fr::from(3u64);
+        let beta = Fr::from(5u64);
+        let gamma = Fr::from(11u64);
+        let (g1, g2) = crate::setup::canonical_generators();
+        let keys = finalize_keys(&table, &q, alpha, beta, gamma, Fr::from(13u64)).unwrap();
+        let direct = crate::setup::setup_with_tau(
+            build_circuit(&policy, &receipt, &actions),
+            crate::setup::SetupScalars {
+                tau,
+                alpha,
+                beta,
+                gamma,
+                delta: Fr::from(13u64),
+            },
+            g1,
+            g2,
+        )
+        .unwrap();
+        assert_eq!(keys.vk.alpha_g1, direct.vk.alpha_g1);
+        assert_eq!(keys.vk.beta_g2, direct.vk.beta_g2);
+        assert_eq!(keys.vk.gamma_g2, direct.vk.gamma_g2);
+        assert_eq!(keys.vk.delta_g2, direct.vk.delta_g2);
+        assert_eq!(keys.vk.gamma_abc_g1, direct.vk.gamma_abc_g1);
+        assert_eq!(keys.a_query, direct.a_query);
+        assert_eq!(keys.b_g1_query, direct.b_g1_query);
+        assert_eq!(keys.b_g2_query, direct.b_g2_query);
+        assert_eq!(keys.h_query, direct.h_query);
+        assert_eq!(keys.l_query, direct.l_query);
     }
 }

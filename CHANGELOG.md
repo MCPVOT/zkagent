@@ -56,6 +56,11 @@
   with libsnark's `u_{num_constraints + i}(τ)` term for the instance variables. Matches
   `LibsnarkReduction::instance_map_with_evaluation` on the real circuit (release-only test,
   ignored in debug because it takes ~22 s).
+- `finalize_keys(table, qap_evaluations, alpha, beta, gamma, delta)` — assembles the
+  Groth16 key pair from a finished powers-of-tau table and the QAP points, with
+  `[τ^i·Z(τ)] = [τ^{n+i}] − [τ^i]` for the `h` query (the table must hold `2n − 1` powers).
+  Asserted field-by-field equal to `setup_with_tau` at the same τ and scalars in the
+  release-only test.
 - `CHANGELOG.md`, `VERSIONING.md`, and the version consistency gate in CI.
 - a project mark: SVG, PNG 16 through 512, and an `.ico`.
 - `.mailmap` and `AUTHORS`; one author is one identity again (45 commits, one row).

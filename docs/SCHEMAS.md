@@ -186,6 +186,8 @@ never appears in an artifact.
 
 | field | type | meaning |
 | --- | --- | --- |
+| `domain_size` | `usize` | The evaluation-domain size `n` (a power of two above constraints + instances). |
+| `num_instance_variables` | `usize` | Number of instance variables (public inputs plus the constant one). |
 | `u_g1` | `Vec<G1Affine>` | `[u_i(τ)]_1`, one per variable. |
 | `v_g1` | `Vec<G1Affine>` | `[v_i(τ)]_1`, one per variable. |
 | `v_g2` | `Vec<G2Affine>` | `[v_i(τ)]_2`, one per variable. |

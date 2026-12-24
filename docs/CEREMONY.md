@@ -113,8 +113,14 @@ below is run and the flag becomes `ceremony:<id>`.
   built from the R1CS matrices and the Lagrange points (including libsnark's extra
   `u_{num_constraints + i}(τ)` term for the instance variables). Tested against
   `LibsnarkReduction::instance_map_with_evaluation` on the real 7,442-constraint circuit —
-  every point equals `G·a[i]` (release test, `--ignored`). Still missing: the α/β/γ/δ
-  contributions and the `snarkjs zkey verify` fixture.
+  every point equals `G·a[i]` (release test, `--ignored`).
+- **In place now (phase 2, third step):** `finalize_keys(table, qap_evaluations, alpha,
+  beta, gamma, delta)` — assembles the Groth16 `ProvingKey` (and its `vk`) from the table
+  and the QAP points: `[τ^i·Z(τ)] = [τ^{n+i}] − [τ^i]` for the `h` query (so the table must
+  hold `2n − 1` powers), the `l` and `gamma_abc` queries as `(βu + αv + w)/δ` and `/γ`. The
+  same release test asserts every field equals `setup_with_tau` at the same τ and scalars.
+  Still missing: applying contributions multiplicatively to a stored key (snarkjs-style)
+  and the `snarkjs zkey verify` fixture.
 - **In place now:** `zkagent_proofs::setup_with_tau(circuit, SetupScalars { tau, alpha,
   beta, gamma, delta }, g1, g2)` — the first piece of the plan. Four tests pin it:
   `the_reproduced_setup_matches_ark_groth16_at_the_same_tau` builds the same key with
