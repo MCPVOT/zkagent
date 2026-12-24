@@ -265,6 +265,24 @@ never appears in an artifact.
 | `sibling` | `CircuitField` | The other child of this level's parent. |
 | `node_is_left` | `bool` | True when the proven node is the parent's left child. |
 
+## `Transcript`
+
+| field | type | meaning |
+| --- | --- | --- |
+| `entries` | `Vec<TranscriptEntry>` | The entries in order. |
+
+## `TranscriptEntry`
+
+| field | type | meaning |
+| --- | --- | --- |
+| `seq` | `usize` | 0-based position in the chain. |
+| `contributor` | `String` | Who contributed (a name, a pubkey, anything the ceremony agrees on). |
+| `note` | `String` | Free-form note, e.g. the attestation text. |
+| `at` | `u64` | When, unix seconds. Caller-supplied: the verifier has no clock of its own. |
+| `table_sha256` | `String` | sha256 of the table after this contribution. |
+| `prev` | `String` | The hash of the previous entry, or [`GENESIS`]. |
+| `hash` | `String` | The hash of this entry's canonical JSON without `hash`. |
+
 ## `VerifiedBundle`
 
 | field | type | meaning |

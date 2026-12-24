@@ -16,6 +16,9 @@
 use ark_bn254::{Bn254, Fr, G1Affine, G1Projective, G2Affine, G2Projective};
 use ark_ec::{pairing::Pairing, CurveGroup, PrimeGroup};
 use ark_ff::{Field, One, Zero};
+use ark_serialize::{CanonicalDeserialize, CanonicalSerialize};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 /// A powers-of-tau table: `g1[i] = τ^i · G1`, `g2[i] = τ^i · G2`.
 #[derive(Debug, Clone)]
@@ -97,6 +100,187 @@ impl PowersOfTau {
     pub fn is_empty(&self) -> bool {
         self.g1.is_empty()
     }
+
+    /// The table as canonical bytes: `len` (u64 LE), then every G1 point compressed, then
+    /// every G2 point compressed. Deterministic, so its sha256 identifies the table.
+    pub fn to_bytes(&self) -> Result<Vec<u8>, String> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&(self.g1.len() as u64).to_le_bytes());
+        // A flat point stream is smaller and simpler than a serialised Vec.
+        for point in &self.g1 {
+            point
+                .serialize_compressed(&mut out)
+                .map_err(|e| e.to_string())?;
+        }
+        for point in &self.g2 {
+            point
+                .serialize_compressed(&mut out)
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(out)
+    }
+
+    /// Read back [`Self::to_bytes`].
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
+        if bytes.len() < 8 {
+            return Err("table is too short".to_string());
+        }
+        let mut header = [0u8; 8];
+        header.copy_from_slice(&bytes[..8]);
+        let len = u64::from_le_bytes(header) as usize;
+        let mut cursor = &bytes[8..];
+        let mut g1 = Vec::with_capacity(len);
+        for _ in 0..len {
+            g1.push(G1Affine::deserialize_compressed(&mut cursor).map_err(|e| e.to_string())?);
+        }
+        let mut g2 = Vec::with_capacity(len);
+        for _ in 0..len {
+            g2.push(G2Affine::deserialize_compressed(&mut cursor).map_err(|e| e.to_string())?);
+        }
+        if !cursor.is_empty() {
+            return Err("trailing bytes after the table".to_string());
+        }
+        Ok(Self { g1, g2 })
+    }
+
+    /// sha256 of [`Self::to_bytes`], as 64 hex characters.
+    pub fn fingerprint(&self) -> Result<String, String> {
+        let bytes = self.to_bytes()?;
+        Ok(hex::encode(Sha256::digest(&bytes)))
+    }
+}
+
+/// The genesis hash a transcript's first entry points at.
+pub const GENESIS: &str = "genesis";
+
+/// One line of the contribution transcript: who contributed, when, and the table it
+/// produced, chained to the entry before it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TranscriptEntry {
+    /// 0-based position in the chain.
+    pub seq: usize,
+    /// Who contributed (a name, a pubkey, anything the ceremony agrees on).
+    pub contributor: String,
+    /// Free-form note, e.g. the attestation text.
+    pub note: String,
+    /// When, unix seconds. Caller-supplied: the verifier has no clock of its own.
+    pub at: u64,
+    /// sha256 of the table after this contribution.
+    pub table_sha256: String,
+    /// The hash of the previous entry, or [`GENESIS`].
+    pub prev: String,
+    /// The hash of this entry's canonical JSON without `hash`.
+    pub hash: String,
+}
+
+/// The chain of contributions. It records *who ran what*; it does not prove honesty, which
+/// is why the pairing check in [`PowersOfTau::verify`] is what makes a contribution count.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Transcript {
+    /// The entries in order.
+    pub entries: Vec<TranscriptEntry>,
+}
+
+fn entry_hash(entry: &TranscriptEntry) -> String {
+    // The hash covers every field except `hash` itself, in a fixed order.
+    let canonical = serde_json::json!({
+        "seq": entry.seq,
+        "contributor": entry.contributor,
+        "note": entry.note,
+        "at": entry.at,
+        "table_sha256": entry.table_sha256,
+        "prev": entry.prev,
+    });
+    let text = serde_json::to_string(&canonical).unwrap_or_default();
+    hex::encode(Sha256::digest(text.as_bytes()))
+}
+
+impl Transcript {
+    /// An empty transcript.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Append a contribution for `table`: records its fingerprint and chains to the
+    /// previous entry. Returns the new entry's hash.
+    pub fn append(
+        &mut self,
+        table: &PowersOfTau,
+        contributor: impl Into<String>,
+        note: impl Into<String>,
+        at: u64,
+    ) -> Result<String, String> {
+        let prev = self.head();
+        let table_sha256 = table.fingerprint()?;
+        let mut entry = TranscriptEntry {
+            seq: self.entries.len(),
+            contributor: contributor.into(),
+            note: note.into(),
+            at,
+            table_sha256,
+            prev,
+            hash: String::new(),
+        };
+        entry.hash = entry_hash(&entry);
+        let hash = entry.hash.clone();
+        self.entries.push(entry);
+        Ok(hash)
+    }
+
+    /// The hash the next entry chains from.
+    pub fn head(&self) -> String {
+        self.entries
+            .last()
+            .map(|e| e.hash.clone())
+            .unwrap_or_else(|| GENESIS.to_string())
+    }
+
+    /// Check the chain links and numbers, and that the final table matches the last
+    /// table hash. An empty transcript is valid for a fresh (τ = 1) table.
+    pub fn verify(&self, table: &PowersOfTau) -> Result<(), String> {
+        let mut prev = GENESIS.to_string();
+        for (position, entry) in self.entries.iter().enumerate() {
+            if entry.seq != position {
+                return Err(format!("entry {position} has seq {}", entry.seq));
+            }
+            if entry.prev != prev {
+                return Err(format!(
+                    "entry {position} chains from {} but the previous hash is {}",
+                    short(&entry.prev),
+                    short(&prev)
+                ));
+            }
+            if entry_hash(entry) != entry.hash {
+                return Err(format!("entry {position} was altered after it was hashed"));
+            }
+            prev = entry.hash.clone();
+        }
+        let expected = table.fingerprint()?;
+        // An empty transcript is a table nobody has contributed to; the caller knows its
+        // source (init is the only one).
+        match self.entries.last() {
+            Some(last) if last.table_sha256 != expected => Err(format!(
+                "the table's fingerprint {} does not match the last entry's {}",
+                short(&expected),
+                short(&last.table_sha256)
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    /// The transcript as JSON.
+    pub fn to_json(&self) -> Result<String, String> {
+        serde_json::to_string_pretty(self).map_err(|e| e.to_string())
+    }
+
+    /// Read a transcript back.
+    pub fn from_json(text: &str) -> Result<Self, String> {
+        serde_json::from_str(text).map_err(|e| e.to_string())
+    }
+}
+
+fn short(value: &str) -> &str {
+    value.get(..12).unwrap_or(value)
 }
 
 #[cfg(test)]
@@ -157,5 +341,58 @@ mod tests {
         assert!(pot.contribute(Fr::from(7u64)));
         pot.g1[3] = (G1Projective::from(pot.g1[3]) * Fr::from(2u64)).into_affine();
         assert!(!pot.verify());
+    }
+
+    #[test]
+    fn a_table_round_trips_through_bytes() {
+        let mut pot = PowersOfTau::init(8);
+        assert!(pot.contribute(Fr::from(7u64)));
+        let bytes = pot.to_bytes().unwrap();
+        let back = PowersOfTau::from_bytes(&bytes).unwrap();
+        assert_eq!(pot.g1, back.g1);
+        assert_eq!(pot.g2, back.g2);
+        assert_eq!(pot.fingerprint().unwrap(), back.fingerprint().unwrap());
+    }
+
+    #[test]
+    fn transcript_chains_and_verifies() {
+        let mut pot = PowersOfTau::init(8);
+        let mut tr = Transcript::new();
+        assert!(pot.contribute(Fr::from(7u64)));
+        let h1 = tr
+            .append(&pot, "alice", "ran with os entropy", 1_700_000_000)
+            .unwrap();
+        assert!(pot.contribute(Fr::from(11u64)));
+        let h2 = tr.append(&pot, "bob", "", 1_700_000_100).unwrap();
+        assert_ne!(h1, h2);
+        assert_eq!(tr.entries[1].prev, h1);
+        assert!(tr.verify(&pot).is_ok());
+
+        // A different table no longer matches the final entry.
+        let mut other = pot.clone();
+        assert!(other.contribute(Fr::from(13u64)));
+        assert!(tr.verify(&other).is_err());
+
+        // Editing an entry breaks its hash.
+        let mut edited = tr.clone();
+        edited.entries[0].note = "edited".into();
+        assert!(edited.verify(&pot).is_err());
+
+        // Dropping the first entry breaks numbering and the chain.
+        let mut dropped = tr.clone();
+        dropped.entries.remove(0);
+        assert!(dropped.verify(&pot).is_err());
+    }
+
+    #[test]
+    fn transcript_round_trips_through_json() {
+        let mut pot = PowersOfTau::init(4);
+        let mut tr = Transcript::new();
+        assert!(pot.contribute(Fr::from(5u64)));
+        tr.append(&pot, "alice", "note", 1).unwrap();
+        let text = tr.to_json().unwrap();
+        let back = Transcript::from_json(&text).unwrap();
+        assert_eq!(tr, back);
+        assert!(back.verify(&pot).is_ok());
     }
 }

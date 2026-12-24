@@ -38,7 +38,10 @@
   with `init`, `contribute(tau)` (multiplies entry `i` by `τ^i`, refuses zero) and
   `verify()` (sampled pairing check `e(g1[i], g2[0]) == e(g1[0], g2[i])`). Five tests:
   two contributions multiply to one secret, a contributed table verifies, zero is
-  refused, a tampered entry fails.
+  refused, a tampered entry fails. Tables also serialise (`to_bytes` / `from_bytes`,
+  `fingerprint()`), and a `Transcript` chains one `TranscriptEntry` per contribution
+  (`seq`, `contributor`, `note`, `at`, `table_sha256`, `prev`, `hash`) with a `verify`
+  that re-checks numbering, the chain and the table's fingerprint — plus a JSON round-trip.
 - `CHANGELOG.md`, `VERSIONING.md`, and the version consistency gate in CI.
 - a project mark: SVG, PNG 16 through 512, and an `.ico`.
 - `.mailmap` and `AUTHORS`; one author is one identity again (45 commits, one row).

@@ -93,7 +93,11 @@ below is run and the flag becomes `ceremony:<id>`.
   `init(len)`, `contribute(tau)` (multiplies entry `i` by `τ^i`; refuses zero), `verify()`
   (sampled pairing checks `e(g1[i], g2[0]) == e(g1[0], g2[i])`). Tests: two contributions
   multiply to one secret, a contributed table verifies, a zero contribution is refused, a
-  tampered entry fails. Still missing: the serialization of the table and the transcript.
+  tampered entry fails. Tables serialise (`to_bytes` / `from_bytes`, sha256 via
+  `fingerprint()`); `Transcript` / `TranscriptEntry` chain one entry per contribution
+  (`seq`, `contributor`, `note`, `at`, `table_sha256`, `prev`, `hash`), `verify(&table)`
+  re-checks numbering, the hash chain and that the table matches the last entry, and JSON
+  round-trips. Still missing: the `zkagent ceremony` CLI and phase 2.
 - **In place now:** `zkagent_proofs::setup_with_tau(circuit, SetupScalars { tau, alpha,
   beta, gamma, delta }, g1, g2)` — the first piece of the plan. Four tests pin it:
   `the_reproduced_setup_matches_ark_groth16_at_the_same_tau` builds the same key with
