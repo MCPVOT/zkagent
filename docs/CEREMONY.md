@@ -92,3 +92,35 @@ below is run and the flag becomes `ceremony:<id>`.
 - **What this does not fix:** a ceremony raises the bar for soundness; it does
   not fix the three structural limits (agent-authored ledger, local replay
   guard, no execution binding) that `SECURITY.md` names.
+
+## Scoping the native phase-2 path (read against `ark-groth16` 0.5.0)
+
+The internals the ceremony would build on, as they actually are:
+
+- `Groth16::generate_parameters_with_qap(circuit, alpha, beta, gamma, delta, g1_generator,
+  g2_generator, rng)` is `pub`. **The five toxic scalars are arguments** — good.
+- **The evaluation point `t` is not an argument.** `generate_random_parameters_with_reduction`
+  samples it inside (`domain.sample_element_outside_domain(rng)`), and the QAP map is
+  computed at that `t` (`QAP::instance_map_with_evaluation(cs, &t)` returns the `a`, `b`, `c`
+  vectors every query is built from). Today the crate cannot take a ceremony's τ.
+- `ProvingKey`'s fields (`vk`, `beta_g1`, `delta_g1`, `a_query`, `b_g1_query`,
+  `b_g2_query`, `h_query`, `l_query`) are all `pub`, and `VerifyingKey`'s are too — so a
+  contributed key can be assembled and serialized without touching the crate.
+
+So a native phase 2 is three separable pieces:
+
+1. **Vendor the generator body** (~70 lines) into `zkagent-proofs` with `t: E::ScalarField`
+   as a parameter instead of a sampled value. No circuit change, no API change for callers.
+2. **Phase 1** — either adopt a public BN254 powers-of-tau covering degree ≥ 8,192
+   (with its published transcript, re-checked) or run our own: the same generator body with
+   `alpha, beta, gamma, delta` fixed and a contributed `t` is a powers-of-tau step.
+3. **Phase 2 contribution** — the snarkjs zkey recipe, one process per party:
+   `alpha ← a·alpha`, `beta ← b·beta`, `delta ← d·delta`, `t ← τ·t` (multiplying each
+   query by the matching power), each contributor publishing only the file and its hash.
+
+Testing that first, before any of it counts: freeze one `snarkjs` phase-2 fixture, re-derive
+its final `.zkey` with the Rust code, and assert `snarkjs zkey verify` agrees. That is the
+same independent-implementation trick `docs/CROSSVERIFY.md` used for proofs.
+
+Estimate: **2–3 focused days** for the three pieces plus the fixture test; the risk sits in
+the contribution arithmetic, not in the plumbing.
