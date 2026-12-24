@@ -82,6 +82,14 @@ below is run and the flag becomes `ceremony:<id>`.
 5. Finalize: write `vk.bin` / `pk.bin`, publish `vk_sha256` in the release
    notes, and have `zkagent verify` print the pinned hash.
 
+## Independent check
+
+`tools/crossverify/ceremony_fixture.py` drives the whole path — `ceremony init → contribute →
+init-keys → contribute-keys → finish`, then `policy`, `prove`, our own `verify` (ACCEPT), the
+crossverify exporter, and `snarkjs groth16 verify` on the same bytes (OK), plus a tampered
+public input (invalid proof). That is the evidence the ceremony's key arithmetic is standard
+Groth16, not just self-consistent.
+
 ## Honest status
 
 - **In place now (phase 2 CLI):** `zkagent ceremony init-keys --table pot.bin --keys comp.bin`
