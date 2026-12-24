@@ -49,7 +49,10 @@ pub mod session;
 pub mod wire;
 
 pub use bundle::{publish, verify_bundle, PublishedBundle};
-pub use ceremony::{ceremony_contribute, ceremony_init, ceremony_verify, CeremonyOutcome};
+pub use ceremony::{
+    ceremony_contribute, ceremony_init, ceremony_verify, keys_contribute, keys_finish, keys_init,
+    CeremonyOutcome,
+};
 pub use disclosure::{check_disclosure, disclose, Disclosure, PathStep};
 pub use error::ServiceError;
 pub use ops::{
