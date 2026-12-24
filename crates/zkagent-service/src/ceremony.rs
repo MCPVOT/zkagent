@@ -167,61 +167,6 @@ pub fn ceremony_verify(
     Ok(outcome_for(&table, &transcript, problems))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn init_contribute_verify_round_trip() {
-        let dir = tempfile::tempdir().unwrap();
-        let table = dir.path().join("pot.bin");
-        let transcript = dir.path().join("transcript.json");
-
-        let start = ceremony_init(&table, &transcript, 8).unwrap();
-        assert!(start.ok);
-        assert_eq!(start.len, 8);
-        assert_eq!(start.entries, 0);
-
-        let one = ceremony_contribute(&table, &transcript, "alice", "first", 10).unwrap();
-        assert!(one.ok);
-        assert_eq!(one.entries, 1);
-        let two = ceremony_contribute(&table, &transcript, "bob", "", 20).unwrap();
-        assert_eq!(two.entries, 2);
-        assert_ne!(one.head, two.head);
-
-        let checked = ceremony_verify(&table, &transcript).unwrap();
-        assert!(checked.ok, "problems: {:?}", checked.problems);
-        assert_eq!(checked.fingerprint, two.fingerprint);
-    }
-
-    #[test]
-    fn a_contribution_needs_a_name() {
-        let dir = tempfile::tempdir().unwrap();
-        let table = dir.path().join("pot.bin");
-        let transcript = dir.path().join("transcript.json");
-        ceremony_init(&table, &transcript, 4).unwrap();
-        assert!(ceremony_contribute(&table, &transcript, "  ", "", 1).is_err());
-        assert_eq!(ceremony_verify(&table, &transcript).unwrap().entries, 0);
-    }
-
-    #[test]
-    fn a_tampered_table_is_caught_by_verify() {
-        let dir = tempfile::tempdir().unwrap();
-        let table = dir.path().join("pot.bin");
-        let transcript = dir.path().join("transcript.json");
-        ceremony_init(&table, &transcript, 8).unwrap();
-        ceremony_contribute(&table, &transcript, "alice", "", 1).unwrap();
-
-        // Flip a byte in the table file: either it fails to parse or the pairing check fails.
-        let mut bytes = fs::read(&table).unwrap();
-        let last = bytes.len() - 1;
-        bytes[last] ^= 0xff;
-        fs::write(&table, &bytes).unwrap();
-        let checked = ceremony_verify(&table, &transcript);
-        assert!(checked.is_err() || !checked.unwrap().ok);
-    }
-}
-
 // ------------------------------------------------------------------------ phase 2
 
 fn ceremony_circuit() -> zkagent_proofs::PolicyConformanceCircuit {
@@ -326,4 +271,59 @@ pub fn keys_finish(keys_path: &Path, out_dir: &Path) -> Result<CeremonyOutcome, 
         head: String::new(),
         problems: Vec::new(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn init_contribute_verify_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let table = dir.path().join("pot.bin");
+        let transcript = dir.path().join("transcript.json");
+
+        let start = ceremony_init(&table, &transcript, 8).unwrap();
+        assert!(start.ok);
+        assert_eq!(start.len, 8);
+        assert_eq!(start.entries, 0);
+
+        let one = ceremony_contribute(&table, &transcript, "alice", "first", 10).unwrap();
+        assert!(one.ok);
+        assert_eq!(one.entries, 1);
+        let two = ceremony_contribute(&table, &transcript, "bob", "", 20).unwrap();
+        assert_eq!(two.entries, 2);
+        assert_ne!(one.head, two.head);
+
+        let checked = ceremony_verify(&table, &transcript).unwrap();
+        assert!(checked.ok, "problems: {:?}", checked.problems);
+        assert_eq!(checked.fingerprint, two.fingerprint);
+    }
+
+    #[test]
+    fn a_contribution_needs_a_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let table = dir.path().join("pot.bin");
+        let transcript = dir.path().join("transcript.json");
+        ceremony_init(&table, &transcript, 4).unwrap();
+        assert!(ceremony_contribute(&table, &transcript, "  ", "", 1).is_err());
+        assert_eq!(ceremony_verify(&table, &transcript).unwrap().entries, 0);
+    }
+
+    #[test]
+    fn a_tampered_table_is_caught_by_verify() {
+        let dir = tempfile::tempdir().unwrap();
+        let table = dir.path().join("pot.bin");
+        let transcript = dir.path().join("transcript.json");
+        ceremony_init(&table, &transcript, 8).unwrap();
+        ceremony_contribute(&table, &transcript, "alice", "", 1).unwrap();
+
+        // Flip a byte in the table file: either it fails to parse or the pairing check fails.
+        let mut bytes = fs::read(&table).unwrap();
+        let last = bytes.len() - 1;
+        bytes[last] ^= 0xff;
+        fs::write(&table, &bytes).unwrap();
+        let checked = ceremony_verify(&table, &transcript);
+        assert!(checked.is_err() || !checked.unwrap().ok);
+    }
 }

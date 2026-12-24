@@ -84,6 +84,12 @@ below is run and the flag becomes `ceremony:<id>`.
 
 ## Honest status
 
+- **In place now (phase 2 CLI):** `zkagent ceremony init-keys --table pot.bin --keys comp.bin`
+  (QAP evaluations + one random α/β/γ/δ from OS entropy, ~19 s),
+  `ceremony contribute-keys --keys comp.bin` (four fresh scalars), and
+  `ceremony finish --keys comp.bin --out keys/` (writes `vk.bin` 776 B and `pk.bin`
+  1,449,328 B — the sizes the single-party setup produces). Smoke-tested end to end.
+
 - **Not implemented** as a command: no `zkagent ceremony contribute` exists.
   A native arkworks phase-2 contribution is the open piece; snarkjs can do the
   whole ceremony only if the circuit is mirrored in circom, which it is not.
@@ -124,8 +130,8 @@ below is run and the flag becomes `ceremony:<id>`.
   queries) so `contribute(a, b, c, d)` is pure scalar multiplication (`b/c`, `a/c`, `1/c`;
   `b/d`, `a/d`, `1/d`; `h·1/d`) and `to_proving_key()` sums the triples. Tested: initialize
   with (3,5,11,13), contribute (2,7,17,19), and the result equals a direct setup at
-  (6,35,187,247) field by field. Still missing: serialising `KeyComponents`, the CLI
-  `finalize/contribute` steps, and the `snarkjs zkey verify` fixture.
+  (6,35,187,247) field by field. Still missing: the CLI `finalize/contribute` steps and the
+  `snarkjs zkey verify` fixture.
 - **In place now:** `zkagent_proofs::setup_with_tau(circuit, SetupScalars { tau, alpha,
   beta, gamma, delta }, g1, g2)` — the first piece of the plan. Four tests pin it:
   `the_reproduced_setup_matches_ark_groth16_at_the_same_tau` builds the same key with
