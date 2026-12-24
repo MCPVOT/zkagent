@@ -1,17 +1,5 @@
 # Changelog
 
-## Unreleased
-
-### Added
-
-- `zkagent verify-session --index session.json [--json]` — cross-check a session index
-  against the receipts it names: ordering, path containment, every field, the sums, and the
-  sha256 Merkle root recomputed from the receipt files. Accept exits 0, a disagreement exits
-  1 with `reason_code: "session_mismatch"` and the problems listed, an unreadable index
-  exits 2. The decision lives in `zkagent-service::session::verify_session` so every shell
-  gets the same rule; 9 unit tests cover the root construction, a tampered root, an
-  out-of-order row, a wrong root, path escape, totals, and an unreadable index.
-
 ## 0.4.1+2026-11-08
 
 ### Changed
@@ -27,6 +15,13 @@
 
 ### Added
 
+- `zkagent verify-session --index session.json [--json]` — cross-check a session index
+  against the receipts it names: ordering, path containment, every field, the sums, and the
+  sha256 Merkle root recomputed from the receipt files. Accept exits 0, a disagreement exits
+  1 with `reason_code: "session_mismatch"` and the problems listed, an unreadable index
+  exits 2. The decision lives in `zkagent-service::session::verify_session` so every shell
+  gets the same rule; 9 unit tests cover the root construction, a tampered root, an
+  out-of-order row, a wrong root, path escape, totals, and an unreadable index.
 - `CHANGELOG.md`, `VERSIONING.md`, and the version consistency gate in CI.
 - a project mark: SVG, PNG 16 through 512, and an `.ico`.
 - `.mailmap` and `AUTHORS`; one author is one identity again (45 commits, one row).
