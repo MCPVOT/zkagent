@@ -67,6 +67,12 @@
   direct `setup_with_tau` at the multiplied scalars.
 - `KeyComponents::to_bytes` / `from_bytes` — the component key serialises and round-trips
   (asserted in the release test).
+- `zkagent ceremony init-keys | contribute-keys | finish` — the phase-2 CLI over
+  `KeyComponents`: build the split key from a finished table (~19 s), apply a contribution
+  with four fresh scalars, then write `vk.bin` (776 B) + `pk.bin` (1,449,328 B).
+- `tools/crossverify/ceremony_fixture.py` — the independent-implementation check for
+  ceremony-made keys: ceremony CLI → policy → prove → our verifier ACCEPT → `snarkjs groth16
+  verify` accepts the same bytes and refuses a tampered public input.
 - `CHANGELOG.md`, `VERSIONING.md`, and the version consistency gate in CI.
 - a project mark: SVG, PNG 16 through 512, and an `.ico`.
 - `.mailmap` and `AUTHORS`; one author is one identity again (45 commits, one row).

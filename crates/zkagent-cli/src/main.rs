@@ -262,6 +262,30 @@ enum CeremonyAction {
         #[arg(long, default_value = "")]
         note: String,
     },
+    /// Phase 2: build the split component key from a finished table (random α, β, γ, δ).
+    InitKeys {
+        /// The finished powers-of-tau table.
+        #[arg(long)]
+        table: PathBuf,
+        /// Path of the component key to create.
+        #[arg(long)]
+        keys: PathBuf,
+    },
+    /// Phase 2: apply one contribution (four fresh scalars) to the component key.
+    ContributeKeys {
+        /// Path of the component key to rewrite.
+        #[arg(long)]
+        keys: PathBuf,
+    },
+    /// Phase 2: write `vk.bin` and `pk.bin` from the component key.
+    Finish {
+        /// Path of the component key.
+        #[arg(long)]
+        keys: PathBuf,
+        /// Directory to write `vk.bin` and `pk.bin` into.
+        #[arg(long)]
+        out: PathBuf,
+    },
     /// Check the table's pairing consistency and the transcript chain.
     Verify {
         /// Path of the table file.
@@ -614,6 +638,18 @@ fn run() -> Result<ExitCode, String> {
                     zkagent_service::ceremony_verify(&table, &transcript)
                         .map_err(|e| e.to_string())?,
                     "verify",
+                ),
+                CeremonyAction::InitKeys { table, keys } => (
+                    zkagent_service::keys_init(&table, &keys).map_err(|e| e.to_string())?,
+                    "init-keys",
+                ),
+                CeremonyAction::ContributeKeys { keys } => (
+                    zkagent_service::keys_contribute(&keys).map_err(|e| e.to_string())?,
+                    "contribute-keys",
+                ),
+                CeremonyAction::Finish { keys, out } => (
+                    zkagent_service::keys_finish(&keys, &out).map_err(|e| e.to_string())?,
+                    "finish",
                 ),
             };
             if json_out {

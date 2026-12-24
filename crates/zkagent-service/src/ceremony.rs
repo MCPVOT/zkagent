@@ -12,7 +12,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use zkagent_proofs::{PowersOfTau, Transcript};
+use sha2::{Digest, Sha256};
+use zkagent_core::{Policy, Receipt};
+use zkagent_proofs::ceremony::{random_tau, KeyComponents};
+use zkagent_proofs::prover::Keys;
+use zkagent_proofs::{build_circuit, qap_evaluations, PowersOfTau, Transcript};
 
 use crate::error::ServiceError;
 
@@ -161,6 +165,112 @@ pub fn ceremony_verify(
         problems.push(why);
     }
     Ok(outcome_for(&table, &transcript, problems))
+}
+
+// ------------------------------------------------------------------------ phase 2
+
+fn ceremony_circuit() -> zkagent_proofs::PolicyConformanceCircuit {
+    // The circuit shape is fixed by the protocol constants, so a dummy instance fits.
+    let policy = Policy::new(1, 1, 1, 1, vec![0]).expect("dummy policy");
+    let receipt = Receipt {
+        total_amount: 0,
+        action_count: 0,
+        completed_at: 0,
+        chain_id: 1,
+        execution_id: 1,
+        trace_root: [0u8; 32],
+    };
+    build_circuit(&policy, &receipt, &[])
+}
+
+/// Start a phase-2 component key from a finished powers-of-tau table: QAP evaluations +
+/// one random `(α, β, γ, δ)` from OS entropy. Refuses to overwrite an existing key.
+pub fn keys_init(table_path: &Path, keys_path: &Path) -> Result<CeremonyOutcome, ServiceError> {
+    if keys_path.exists() {
+        return Err(ServiceError::Verification(format!(
+            "{} already exists: refusing to overwrite a phase-2 key",
+            keys_path.display()
+        )));
+    }
+    let table = read_table(table_path)?;
+    if !table.verify() {
+        return Err(ServiceError::Verification(
+            "the table does not verify: refusing to build keys from it".to_string(),
+        ));
+    }
+    let q = qap_evaluations(ceremony_circuit(), &table).map_err(ServiceError::Verification)?;
+    let (a, b, c, d) = {
+        let f = || random_tau().map_err(ServiceError::Verification);
+        (f()?, f()?, f()?, f()?)
+    };
+    let comp =
+        KeyComponents::initialize(&table, &q, a, b, c, d).map_err(ServiceError::Verification)?;
+    let bytes = comp.to_bytes().map_err(ServiceError::Verification)?;
+    write_atomic(keys_path, &bytes)?;
+    Ok(CeremonyOutcome {
+        fingerprint: hex::encode(Sha256::digest(&bytes)),
+        ok: true,
+        len: 0,
+        entries: 0,
+        head: String::new(),
+        problems: Vec::new(),
+    })
+}
+
+/// Apply one contribution to a phase-2 key: four fresh scalars from OS entropy.
+pub fn keys_contribute(keys_path: &Path) -> Result<CeremonyOutcome, ServiceError> {
+    let bytes = fs::read(keys_path).map_err(|e| ServiceError::io(keys_path, e))?;
+    let mut comp =
+        KeyComponents::from_bytes(&bytes).map_err(|e| ServiceError::malformed(keys_path, e))?;
+    let (a, b, c, d) = {
+        let f = || random_tau().map_err(ServiceError::Verification);
+        (f()?, f()?, f()?, f()?)
+    };
+    if !comp.contribute(a, b, c, d) {
+        return Err(ServiceError::Verification(
+            "the contribution could not be applied".to_string(),
+        ));
+    }
+    let out = comp.to_bytes().map_err(ServiceError::Verification)?;
+    write_atomic(keys_path, &out)?;
+    Ok(CeremonyOutcome {
+        fingerprint: hex::encode(Sha256::digest(&out)),
+        ok: true,
+        len: 0,
+        entries: 0,
+        head: String::new(),
+        problems: Vec::new(),
+    })
+}
+
+/// Finish: turn the component key into `vk.bin` + `pk.bin`, the pair `zkagent verify` reads.
+pub fn keys_finish(keys_path: &Path, out_dir: &Path) -> Result<CeremonyOutcome, ServiceError> {
+    let bytes = fs::read(keys_path).map_err(|e| ServiceError::io(keys_path, e))?;
+    let comp =
+        KeyComponents::from_bytes(&bytes).map_err(|e| ServiceError::malformed(keys_path, e))?;
+    let proving = comp.to_proving_key();
+    let verifying = proving.vk.clone();
+    let keys = Keys { proving, verifying };
+    let vk = keys
+        .verifying_key_bytes()
+        .map_err(|e| ServiceError::Verification(e.to_string()))?;
+    let pk = keys
+        .proving_key_bytes()
+        .map_err(|e| ServiceError::Verification(e.to_string()))?;
+    fs::create_dir_all(out_dir).map_err(|e| ServiceError::io(out_dir, e))?;
+    write_atomic(&out_dir.join("vk.bin"), &vk)?;
+    write_atomic(&out_dir.join("pk.bin"), &pk)?;
+    let mut h = Sha256::new();
+    h.update(&vk);
+    h.update(&pk);
+    Ok(CeremonyOutcome {
+        fingerprint: hex::encode(h.finalize()),
+        ok: true,
+        len: 0,
+        entries: 0,
+        head: String::new(),
+        problems: Vec::new(),
+    })
 }
 
 #[cfg(test)]

@@ -82,7 +82,21 @@ below is run and the flag becomes `ceremony:<id>`.
 5. Finalize: write `vk.bin` / `pk.bin`, publish `vk_sha256` in the release
    notes, and have `zkagent verify` print the pinned hash.
 
+## Independent check
+
+`tools/crossverify/ceremony_fixture.py` drives the whole path — `ceremony init → contribute →
+init-keys → contribute-keys → finish`, then `policy`, `prove`, our own `verify` (ACCEPT), the
+crossverify exporter, and `snarkjs groth16 verify` on the same bytes (OK), plus a tampered
+public input (invalid proof). That is the evidence the ceremony's key arithmetic is standard
+Groth16, not just self-consistent.
+
 ## Honest status
+
+- **In place now (phase 2 CLI):** `zkagent ceremony init-keys --table pot.bin --keys comp.bin`
+  (QAP evaluations + one random α/β/γ/δ from OS entropy, ~19 s),
+  `ceremony contribute-keys --keys comp.bin` (four fresh scalars), and
+  `ceremony finish --keys comp.bin --out keys/` (writes `vk.bin` 776 B and `pk.bin`
+  1,449,328 B — the sizes the single-party setup produces). Smoke-tested end to end.
 
 - **Not implemented** as a command: no `zkagent ceremony contribute` exists.
   A native arkworks phase-2 contribution is the open piece; snarkjs can do the
@@ -124,8 +138,8 @@ below is run and the flag becomes `ceremony:<id>`.
   queries) so `contribute(a, b, c, d)` is pure scalar multiplication (`b/c`, `a/c`, `1/c`;
   `b/d`, `a/d`, `1/d`; `h·1/d`) and `to_proving_key()` sums the triples. Tested: initialize
   with (3,5,11,13), contribute (2,7,17,19), and the result equals a direct setup at
-  (6,35,187,247) field by field. Still missing: serialising `KeyComponents`, the CLI
-  `finalize/contribute` steps, and the `snarkjs zkey verify` fixture.
+  (6,35,187,247) field by field. Still missing: the CLI `finalize/contribute` steps and the
+  `snarkjs zkey verify` fixture.
 - **In place now:** `zkagent_proofs::setup_with_tau(circuit, SetupScalars { tau, alpha,
   beta, gamma, delta }, g1, g2)` — the first piece of the plan. Four tests pin it:
   `the_reproduced_setup_matches_ark_groth16_at_the_same_tau` builds the same key with
