@@ -107,9 +107,14 @@ below is run and the flag becomes `ceremony:<id>`.
 - **In place now (phase 2, first step):** `PowersOfTau::lagrange_g1(n)` / `lagrange_g2(n)` —
   the Lagrange basis evaluated in the exponent from the monomial powers, via an inverse FFT
   over group points (`ark-poly`'s `DomainCoeff` covers curve points). Both match the closed
-  form `L_k(τ) = (1/n) Σ_j ω^{-kj} τ^j` in tests. Still missing: the QAP linear combination
-  (`a_i(τ) = Σ_k A[k][i]·L_k(τ)`), the α/β/γ/δ contributions, and the `snarkjs zkey verify`
-  fixture.
+  form `L_k(τ) = (1/n) Σ_j ω^{-kj} τ^j` in tests.
+- **In place now (phase 2, second step):** `qap_evaluations(circuit, table)` — the QAP
+  polynomials at τ in the exponent for every variable (`u_g1`, `v_g1`, `v_g2`, `w_g1`),
+  built from the R1CS matrices and the Lagrange points (including libsnark's extra
+  `u_{num_constraints + i}(τ)` term for the instance variables). Tested against
+  `LibsnarkReduction::instance_map_with_evaluation` on the real 7,442-constraint circuit —
+  every point equals `G·a[i]` (release test, `--ignored`). Still missing: the α/β/γ/δ
+  contributions and the `snarkjs zkey verify` fixture.
 - **In place now:** `zkagent_proofs::setup_with_tau(circuit, SetupScalars { tau, alpha,
   beta, gamma, delta }, g1, g2)` — the first piece of the plan. Four tests pin it:
   `the_reproduced_setup_matches_ark_groth16_at_the_same_tau` builds the same key with

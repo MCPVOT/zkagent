@@ -17,6 +17,9 @@ use ark_bn254::{Bn254, Fr, G1Affine, G1Projective, G2Affine, G2Projective};
 use ark_ec::{pairing::Pairing, CurveGroup, PrimeGroup};
 use ark_ff::{Field, One, UniformRand, Zero};
 use ark_poly::{EvaluationDomain, GeneralEvaluationDomain};
+use ark_relations::r1cs::{
+    ConstraintSynthesizer, ConstraintSystem, OptimizationGoal, SynthesisMode,
+};
 use ark_serialize::{CanonicalDeserialize, CanonicalSerialize};
 use ark_std::rand::rngs::OsRng;
 use serde::{Deserialize, Serialize};
@@ -216,6 +219,108 @@ impl PowersOfTau {
         let bytes = self.to_bytes()?;
         Ok(hex::encode(Sha256::digest(&bytes)))
     }
+}
+
+/// The QAP polynomials evaluated at τ, in the exponent, one entry per variable
+/// (`[u_i(τ)]_1`, `[v_i(τ)]_1`, `[v_i(τ)]_2`, `[w_i(τ)]_1`).
+///
+/// Built from the circuit's R1CS matrices and the Lagrange evaluations: the R1CS entry
+/// `A[k][i]` is the coefficient of `L_k` in `u_i(x) = Σ_k A[k][i]·L_k(x)`. This is the step
+/// that makes a phase-2 setup possible without anyone knowing τ: the polynomials are linear
+/// combinations of the ceremony's points.
+#[derive(Debug, Clone)]
+pub struct QapEvaluations {
+    /// `[u_i(τ)]_1`, one per variable.
+    pub u_g1: Vec<G1Affine>,
+    /// `[v_i(τ)]_1`, one per variable.
+    pub v_g1: Vec<G1Affine>,
+    /// `[v_i(τ)]_2`, one per variable.
+    pub v_g2: Vec<G2Affine>,
+    /// `[w_i(τ)]_1`, one per variable.
+    pub w_g1: Vec<G1Affine>,
+}
+
+/// The variable count of the QAP: instances (including the constant one) plus witnesses.
+pub fn qap_variable_count<C>(circuit: C) -> Result<usize, String>
+where
+    C: ConstraintSynthesizer<crate::circuit::CircuitField>,
+{
+    let cs = ConstraintSystem::<crate::circuit::CircuitField>::new_ref();
+    cs.set_optimization_goal(OptimizationGoal::Constraints);
+    cs.set_mode(SynthesisMode::Setup);
+    circuit
+        .generate_constraints(cs.clone())
+        .map_err(|e| format!("{e:?}"))?;
+    cs.finalize();
+    Ok(cs.num_instance_variables() + cs.num_witness_variables())
+}
+
+/// Evaluate `u_i`, `v_i`, `w_i` at τ in the exponent from the R1CS matrices and the
+/// Lagrange evaluations of `table`.
+///
+/// The table must hold at least the circuit's evaluation-domain size (a power of two above
+/// constraints + instance variables).
+pub fn qap_evaluations<C>(circuit: C, table: &PowersOfTau) -> Result<QapEvaluations, String>
+where
+    C: ConstraintSynthesizer<crate::circuit::CircuitField>,
+{
+    use crate::circuit::CircuitField;
+
+    let cs = ConstraintSystem::<CircuitField>::new_ref();
+    cs.set_optimization_goal(OptimizationGoal::Constraints);
+    cs.set_mode(SynthesisMode::Setup);
+    circuit
+        .generate_constraints(cs.clone())
+        .map_err(|e| format!("{e:?}"))?;
+    cs.finalize();
+    let matrices = cs
+        .to_matrices()
+        .ok_or_else(|| "the constraint matrices are unavailable".to_string())?;
+    let domain_size = GeneralEvaluationDomain::<CircuitField>::new(
+        matrices.num_constraints + matrices.num_instance_variables,
+    )
+    .ok_or_else(|| "no evaluation domain for this circuit".to_string())?
+    .size();
+
+    let lag_g1 = table.lagrange_g1(domain_size)?;
+    let lag_g2 = table.lagrange_g2(domain_size)?;
+
+    let n_vars = matrices.num_instance_variables + matrices.num_witness_variables;
+    let mut u: Vec<G1Projective> = vec![G1Projective::zero(); n_vars];
+    let mut v: Vec<G1Projective> = vec![G1Projective::zero(); n_vars];
+    let mut v2: Vec<G2Projective> = vec![G2Projective::zero(); n_vars];
+    let mut w: Vec<G1Projective> = vec![G1Projective::zero(); n_vars];
+
+    let accumulate_g1 = |acc: &mut Vec<G1Projective>, rows: &[Vec<(CircuitField, usize)>]| {
+        for (k, row) in rows.iter().enumerate() {
+            let point = G1Projective::from(lag_g1[k]);
+            for (coeff, var) in row {
+                acc[*var] += point * *coeff;
+            }
+        }
+    };
+    accumulate_g1(&mut u, &matrices.a);
+    accumulate_g1(&mut v, &matrices.b);
+    accumulate_g1(&mut w, &matrices.c);
+    // Libsnark's convention: the instance variables' part of `a` also carries the
+    // Lagrange coefficients `u_{num_constraints + i}(τ)`, which is what binds the public
+    // inputs into the A polynomial.
+    for i in 0..matrices.num_instance_variables {
+        u[i] += G1Projective::from(lag_g1[matrices.num_constraints + i]);
+    }
+    for (k, row) in matrices.b.iter().enumerate() {
+        let point = G2Projective::from(lag_g2[k]);
+        for (coeff, var) in row {
+            v2[*var] += point * *coeff;
+        }
+    }
+
+    Ok(QapEvaluations {
+        u_g1: u.into_iter().map(|p| p.into_affine()).collect(),
+        v_g1: v.into_iter().map(|p| p.into_affine()).collect(),
+        v_g2: v2.into_iter().map(|p| p.into_affine()).collect(),
+        w_g1: w.into_iter().map(|p| p.into_affine()).collect(),
+    })
 }
 
 /// A fresh tau from OS entropy, for one contribution. Never a seed: a reproducible tau
@@ -509,6 +614,77 @@ mod tests {
                 acc += G2Projective::from(*base) * (omega.pow([e]) * n_inv);
             }
             assert_eq!(got[k], acc.into_affine(), "k={k}");
+        }
+    }
+
+    #[test]
+    #[ignore = "runs the real 7,442-constraint circuit: ~22 s in release, too slow in debug"]
+    fn qap_evaluations_match_the_field_evaluation() {
+        use crate::circuit::build_circuit;
+        use ark_groth16::r1cs_to_qap::{LibsnarkReduction, R1CSToQAP};
+        use zkagent_core::{Action, Policy, Receipt};
+
+        let policy = Policy::new(1_000, 300, 2_000, 1, vec![3, 7, 9]).unwrap();
+        let actions = vec![
+            Action {
+                target: 3,
+                amount: 250,
+                trace_digest: 1,
+            },
+            Action {
+                target: 7,
+                amount: 150,
+                trace_digest: 2,
+            },
+        ];
+        let mut receipt = Receipt {
+            total_amount: 400,
+            action_count: 2,
+            completed_at: 1_500,
+            chain_id: 1,
+            execution_id: 1,
+            trace_root: [0u8; 32],
+        };
+        receipt.trace_root = crate::merkle::root_bytes_for_actions(&actions);
+
+        let tau = Fr::from(7u64);
+        let cs = ConstraintSystem::<crate::circuit::CircuitField>::new_ref();
+        cs.set_optimization_goal(OptimizationGoal::Constraints);
+        cs.set_mode(SynthesisMode::Setup);
+        build_circuit(&policy, &receipt, &actions)
+            .generate_constraints(cs.clone())
+            .unwrap();
+        cs.finalize();
+        let domain_size =
+            GeneralEvaluationDomain::<Fr>::new(cs.num_constraints() + cs.num_instance_variables())
+                .unwrap()
+                .size();
+
+        let mut table = PowersOfTau::init(domain_size);
+        assert!(table.contribute(tau));
+        let q = qap_evaluations(build_circuit(&policy, &receipt, &actions), &table).unwrap();
+
+        let (a, b, c, _zt, _q, _m) =
+            <LibsnarkReduction as R1CSToQAP>::instance_map_with_evaluation::<
+                Fr,
+                GeneralEvaluationDomain<Fr>,
+            >(cs, &tau)
+            .unwrap();
+
+        assert_eq!(q.u_g1.len(), a.len());
+        for (i, point) in q.u_g1.iter().enumerate() {
+            let want = (G1Projective::generator() * a[i]).into_affine();
+            assert_eq!(*point, want, "u[{i}]");
+        }
+        for (i, point) in q.v_g1.iter().enumerate() {
+            let want = (G1Projective::generator() * b[i]).into_affine();
+            assert_eq!(*point, want, "v1[{i}]");
+            let want2 = (G2Projective::generator() * b[i]).into_affine();
+            assert_eq!(q.v_g2[i], want2, "v2[{i}]");
+        }
+        for (i, point) in q.w_g1.iter().enumerate() {
+            let want = (G1Projective::generator() * c[i]).into_affine();
+            assert_eq!(*point, want, "w[{i}]");
         }
     }
 }

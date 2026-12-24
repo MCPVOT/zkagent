@@ -182,6 +182,15 @@ never appears in an artifact.
 | `manifest` | `AttestationManifest` | The manifest, naming every artifact by CID. |
 | `blocks` | `Vec<(String` | `(cid, bytes)` for each artifact, ready to hand to a block store. |
 
+## `QapEvaluations`
+
+| field | type | meaning |
+| --- | --- | --- |
+| `u_g1` | `Vec<G1Affine>` | `[u_i(τ)]_1`, one per variable. |
+| `v_g1` | `Vec<G1Affine>` | `[v_i(τ)]_1`, one per variable. |
+| `v_g2` | `Vec<G2Affine>` | `[v_i(τ)]_2`, one per variable. |
+| `w_g1` | `Vec<G1Affine>` | `[w_i(τ)]_1`, one per variable. |
+
 ## `Receipt`
 
 | field | type | meaning |

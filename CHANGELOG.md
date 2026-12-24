@@ -51,6 +51,11 @@
   computed with an inverse FFT over group points. This is the "prepare phase 2" step that
   turns monomial powers of τ into the Lagrange evaluations the QAP is written in; both
   groups match the closed form `L_k(τ) = (1/n) Σ_j ω^{-kj} τ^j` in tests.
+- `qap_evaluations(circuit, table)` — the QAP polynomials at τ in the exponent for every
+  variable (`u_g1`, `v_g1`, `v_g2`, `w_g1`) from the R1CS matrices and the Lagrange points,
+  with libsnark's `u_{num_constraints + i}(τ)` term for the instance variables. Matches
+  `LibsnarkReduction::instance_map_with_evaluation` on the real circuit (release-only test,
+  ignored in debug because it takes ~22 s).
 - `CHANGELOG.md`, `VERSIONING.md`, and the version consistency gate in CI.
 - a project mark: SVG, PNG 16 through 512, and an `.ico`.
 - `.mailmap` and `AUTHORS`; one author is one identity again (45 commits, one row).
