@@ -497,7 +497,7 @@ impl KeyComponents {
         };
         let gamma_abc = triples(&mut c)?;
         let l_query = triples(&mut c)?;
-        let mut read_g1 = |c: &mut &[u8]| -> Result<Vec<G1Affine>, String> {
+        let read_g1 = |c: &mut &[u8]| -> Result<Vec<G1Affine>, String> {
             let n = take_u64(c)?;
             let mut out = Vec::with_capacity(n);
             for _ in 0..n {
