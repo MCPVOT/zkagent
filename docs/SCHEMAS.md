@@ -227,6 +227,16 @@ never appears in an artifact.
 | `vk_sha256` | `String` | sha256 of `vk.bin` as 64 hex chars. A deployment pins this: a different verifying key (from a re-run setup or a ceremony) is then visible in one comparison. |
 | `pk_sha256` | `String` | sha256 of `pk.bin` as 64 hex chars. |
 
+## `SetupScalars`
+
+| field | type | meaning |
+| --- | --- | --- |
+| `tau` | `CircuitField` | The evaluation point (τ). |
+| `alpha` | `CircuitField` | The alpha blinding factor. |
+| `beta` | `CircuitField` | The beta blinding factor. |
+| `gamma` | `CircuitField` | The gamma blinding factor. |
+| `delta` | `CircuitField` | The delta blinding factor. |
+
 ## `SignatureBytes`
 
 | field | type | meaning |

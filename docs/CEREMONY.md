@@ -89,6 +89,13 @@ below is run and the flag becomes `ceremony:<id>`.
   whole ceremony only if the circuit is mirrored in circom, which it is not.
 - **In place now:** `vk_sha256` / `pk_sha256` on setup output, so a deployment
   can pin the key pair and detect substitution.
+- **In place now:** `zkagent_proofs::setup_with_tau(circuit, SetupScalars { tau, alpha,
+  beta, gamma, delta }, g1, g2)` — the first piece of the plan. Four tests pin it:
+  `the_reproduced_setup_matches_ark_groth16_at_the_same_tau` builds the same key with
+  `Groth16::generate_parameters_with_qap` and asserts every field is byte-equal; a proof
+  made from the key verifies; a tau inside the evaluation domain is refused. A first draft
+  was wrong in `l_query` (iterated to `qap_num_variables` instead of the vector's length),
+  which is exactly the kind of slip that parity test exists to catch.
 - **What this does not fix:** a ceremony raises the bar for soundness; it does
   not fix the three structural limits (agent-authored ledger, local replay
   guard, no execution binding) that `SECURITY.md` names.

@@ -29,6 +29,11 @@
   verifying key (a substituted or re-generated key pair shows in one comparison); the CLI
   prints `--json` for setup too. `docs/CEREMONY.md` is the plan for the multi-party trusted
   setup, what a contribution transcript is, and what is not implemented yet.
+- `zkagent-proofs::setup_with_tau(circuit, SetupScalars, g1, g2)` — ark-groth16's
+  `generate_parameters_with_qap` with `t` as an argument instead of sampled inside the
+  crate. This is the first piece a ceremony builds on. Tested for parity against the
+  crate's own generator at the same tau (every field byte-equal), for a proof that
+  verifies, and for a tau inside the evaluation domain being refused.
 - `CHANGELOG.md`, `VERSIONING.md`, and the version consistency gate in CI.
 - a project mark: SVG, PNG 16 through 512, and an `.ico`.
 - `.mailmap` and `AUTHORS`; one author is one identity again (45 commits, one row).
