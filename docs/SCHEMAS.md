@@ -205,6 +205,18 @@ never appears in an artifact.
 | `created_key_file` | `bool` | Whether a key file was created during this call. |
 | `warning` | `Option<String>` | A warning the host should show the user, if any.  The service never prints; it hands the message back so every shell can decide how to surface it. |
 
+## `SessionOutcome`
+
+| field | type | meaning |
+| --- | --- | --- |
+| `ok` | `bool` | True when every check passed. |
+| `root` | `String` | The root recomputed from the receipts, when every row was readable. |
+| `stored_root` | `String` | The root the index claims. |
+| `total` | `u64` | Sum of the receipts' totals. |
+| `action_count` | `u64` | Sum of the receipts' action counts. |
+| `receipt_count` | `usize` | Number of rows that read cleanly. |
+| `problems` | `Vec<String>` | Every disagreement, in the order found. Empty iff `ok`. |
+
 ## `SetupOutcome`
 
 | field | type | meaning |
