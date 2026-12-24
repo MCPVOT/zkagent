@@ -172,6 +172,7 @@ impl Server {
             "zkagent_authorize" => tool_authorize(&args),
             "zkagent_prove" => self.tool_prove(&args),
             "zkagent_verify" => tool_verify(&args),
+            "zkagent_verify_session" => tool_verify_session(&args),
             "zkagent_status" => tool_status(&args),
             other => Err(RpcError {
                 code: -32602,
@@ -351,6 +352,20 @@ fn tool_schemas() -> Vec<Value> {
             }
         }),
         json!({
+            "name": "zkagent_verify_session",
+            "description": "Cross-check a session index (session.json) against the receipts it names: \
+        ascending execution_id order, path containment, each receipt's trace_root / total_amount / \
+        action_count / execution_id, the sums, and the sha256 Merkle root recomputed from the receipt \
+        files. A disagreement is accepted=false with reason_code session_mismatch and the problems listed.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "index_path": { "type": "string", "description": "The session index file (session.json)." }
+                },
+                "required": ["index_path"]
+            }
+        }),
+        json!({
             "name": "zkagent_status",
             "description": "Report what zkagent material exists on disk: key pair, policies, proofs and \
         the replay state, with their sizes and timestamps.",
@@ -466,6 +481,35 @@ fn tool_verify(args: &Value) -> Result<Value, RpcError> {
         "reason": reason,
         "recorded_execution_id": outcome.recorded,
         "replay_state": seen_path.map(|p| p.display().to_string())
+    })))
+}
+
+fn tool_verify_session(args: &Value) -> Result<Value, RpcError> {
+    let index_path = PathBuf::from(req_str(args, "index_path")?);
+    let outcome = zkagent_service::verify_session(&index_path).map_err(|e| RpcError {
+        code: -32000,
+        message: e.to_string(),
+    })?;
+
+    let (reason_code, reason) = if outcome.ok {
+        (Value::Null, Value::Null)
+    } else {
+        (
+            Value::String("session_mismatch".to_string()),
+            Value::String(outcome.problems.first().cloned().unwrap_or_default()),
+        )
+    };
+
+    Ok(ok(json!({
+        "accepted": outcome.ok,
+        "reason_code": reason_code,
+        "reason": reason,
+        "root": outcome.root,
+        "stored_root": outcome.stored_root,
+        "total": outcome.total,
+        "action_count": outcome.action_count,
+        "receipt_count": outcome.receipt_count,
+        "problems": outcome.problems
     })))
 }
 
@@ -590,6 +634,7 @@ mod tests {
                 "zkagent_authorize",
                 "zkagent_prove",
                 "zkagent_verify",
+                "zkagent_verify_session",
                 "zkagent_status"
             ]
         );
@@ -751,5 +796,59 @@ mod tests {
         assert!(response["error"]["message"]
             .as_str()
             .is_some_and(|m| m.contains("authority_key_path")));
+    }
+
+    #[test]
+    fn verify_session_tool_accepts_a_matching_index_and_rejects_a_tampered_one() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let run = dir.path().join("runs/run-1001");
+        fs::create_dir_all(&run).unwrap();
+        let trace_root = "aa".repeat(32);
+        let receipt = json!({
+            "action_count": 5, "total_amount": 9, "completed_at": 1_700_000_000,
+            "chain_id": 1, "execution_id": 1001, "trace_root": trace_root
+        });
+        fs::write(run.join("receipt.json"), receipt.to_string()).unwrap();
+        let root = zkagent_service::merkle_root(std::slice::from_ref(&trace_root)).unwrap();
+        let mut index = json!({
+            "version": 1, "receipt_count": 1, "action_count": 5, "total": 9, "root": root,
+            "receipts": [{ "execution_id": 1001, "total": 9, "actions": 5, "trace_root": trace_root,
+                           "receipt": "runs/run-1001/receipt.json" }]
+        });
+        let index_path = dir.path().join("session.json");
+        fs::write(&index_path, index.to_string()).unwrap();
+
+        let call = |path: &Path| -> Value {
+            handle(&json!({
+                "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+                "params": { "name": "zkagent_verify_session", "arguments": { "index_path": path.display().to_string() } }
+            }))
+            .unwrap()
+        };
+
+        let accepted = call(&index_path);
+        assert_eq!(
+            accepted["result"]["structuredContent"]["accepted"],
+            json!(true),
+            "{accepted}"
+        );
+        assert_eq!(accepted["result"]["structuredContent"]["total"], json!(9));
+
+        index["total"] = json!(999);
+        fs::write(&index_path, index.to_string()).unwrap();
+        let rejected = call(&index_path);
+        assert_eq!(
+            rejected["result"]["structuredContent"]["accepted"],
+            json!(false),
+            "{rejected}"
+        );
+        assert_eq!(
+            rejected["result"]["structuredContent"]["reason_code"],
+            json!("session_mismatch")
+        );
+        assert!(!rejected["result"]["structuredContent"]["problems"]
+            .as_array()
+            .unwrap()
+            .is_empty());
     }
 }

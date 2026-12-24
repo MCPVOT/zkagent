@@ -22,6 +22,9 @@
   exits 2. The decision lives in `zkagent-service::session::verify_session` so every shell
   gets the same rule; 9 unit tests cover the root construction, a tampered root, an
   out-of-order row, a wrong root, path escape, totals, and an unreadable index.
+- the MCP server exposes the same check as `zkagent_verify_session` (`{"index_path": …}`),
+  with a test that a matching index accepts and a tampered total rejects with
+  `session_mismatch`.
 - `CHANGELOG.md`, `VERSIONING.md`, and the version consistency gate in CI.
 - a project mark: SVG, PNG 16 through 512, and an `.ico`.
 - `.mailmap` and `AUTHORS`; one author is one identity again (45 commits, one row).

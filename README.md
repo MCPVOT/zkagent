@@ -246,6 +246,9 @@ listed. The rule is the same one a re-implementation needs: leaf =
 `sha256(trace_root bytes)`, node = `sha256(left || right)`, odd node promoted unchanged,
 empty = 64 zero hex.
 
+An MCP harness gets the same check as one tool call: `zkagent_verify_session`
+with `{"index_path": "…/session.json"}`.
+
 ## Which version am I running?
 
 Three different things are called "version" in this project, and mixing them up
