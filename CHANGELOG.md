@@ -42,6 +42,11 @@
   `fingerprint()`), and a `Transcript` chains one `TranscriptEntry` per contribution
   (`seq`, `contributor`, `note`, `at`, `table_sha256`, `prev`, `hash`) with a `verify`
   that re-checks numbering, the chain and the table's fingerprint — plus a JSON round-trip.
+- `zkagent ceremony init|contribute|verify` — the phase-1 ceremony as three CLI steps over
+  two files (`--table pot.bin`, `--transcript transcript.json`). `contribute` draws its tau
+  from OS entropy and writes nothing if the table fails its pairing check; `verify` is
+  read-only and exits 0 accept / 1 reject / 2 unreadable, with `--json` giving the usual
+  verdict document plus `len`, `fingerprint`, `entries`, `head` and `problems`.
 - `CHANGELOG.md`, `VERSIONING.md`, and the version consistency gate in CI.
 - a project mark: SVG, PNG 16 through 512, and an `.ico`.
 - `.mailmap` and `AUTHORS`; one author is one identity again (45 commits, one row).

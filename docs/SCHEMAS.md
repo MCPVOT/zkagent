@@ -61,6 +61,17 @@ never appears in an artifact.
 | `created_key_file` | `bool` | Whether a new key file was created during this call. |
 | `warning` | `Option<String>` | A warning the host should show the user, if any. |
 
+## `CeremonyOutcome`
+
+| field | type | meaning |
+| --- | --- | --- |
+| `ok` | `bool` | True when the step left a table that passes its consistency check. |
+| `len` | `usize` | Number of powers in the table. |
+| `fingerprint` | `String` | sha256 of the table after this step. |
+| `entries` | `usize` | Number of transcript entries. |
+| `head` | `String` | The transcript's head hash. |
+| `problems` | `Vec<String>` | Every problem found (empty when `ok`). |
+
 ## `CircuitRef`
 
 | field | type | meaning |

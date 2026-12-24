@@ -15,6 +15,6 @@ pub mod merkle;
 pub mod prover;
 pub mod setup;
 
-pub use ceremony::PowersOfTau;
+pub use ceremony::{PowersOfTau, Transcript, TranscriptEntry, GENESIS};
 pub use circuit::{build_circuit, public_inputs, CircuitField, PolicyConformanceCircuit};
 pub use setup::{canonical_generators, setup_with_tau, SetupScalars};

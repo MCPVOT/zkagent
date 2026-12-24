@@ -41,6 +41,7 @@
 #![deny(unsafe_code)]
 
 pub mod bundle;
+pub mod ceremony;
 pub mod disclosure;
 pub mod error;
 pub mod ops;
@@ -48,6 +49,7 @@ pub mod session;
 pub mod wire;
 
 pub use bundle::{publish, verify_bundle, PublishedBundle};
+pub use ceremony::{ceremony_contribute, ceremony_init, ceremony_verify, CeremonyOutcome};
 pub use disclosure::{check_disclosure, disclose, Disclosure, PathStep};
 pub use error::ServiceError;
 pub use ops::{

@@ -97,7 +97,13 @@ below is run and the flag becomes `ceremony:<id>`.
   `fingerprint()`); `Transcript` / `TranscriptEntry` chain one entry per contribution
   (`seq`, `contributor`, `note`, `at`, `table_sha256`, `prev`, `hash`), `verify(&table)`
   re-checks numbering, the hash chain and that the table matches the last entry, and JSON
-  round-trips. Still missing: the `zkagent ceremony` CLI and phase 2.
+  round-trips.
+- **In place now:** the `zkagent ceremony` CLI over that machinery —
+  `ceremony init --table pot.bin --transcript transcript.json [--len 8192]`,
+  `ceremony contribute --table … --transcript … --contributor NAME [--note TEXT]`
+  (a fresh tau from OS entropy; nothing is written if the pairing check fails),
+  `ceremony verify --table … --transcript …` (exit 0 accept, 1 reject with the problems
+  listed, 2 an unreadable file). Still missing: phase 2.
 - **In place now:** `zkagent_proofs::setup_with_tau(circuit, SetupScalars { tau, alpha,
   beta, gamma, delta }, g1, g2)` — the first piece of the plan. Four tests pin it:
   `the_reproduced_setup_matches_ark_groth16_at_the_same_tau` builds the same key with

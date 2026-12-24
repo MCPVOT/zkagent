@@ -15,8 +15,9 @@
 
 use ark_bn254::{Bn254, Fr, G1Affine, G1Projective, G2Affine, G2Projective};
 use ark_ec::{pairing::Pairing, CurveGroup, PrimeGroup};
-use ark_ff::{Field, One, Zero};
+use ark_ff::{Field, One, UniformRand, Zero};
 use ark_serialize::{CanonicalDeserialize, CanonicalSerialize};
+use ark_std::rand::rngs::OsRng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -64,6 +65,17 @@ impl PowersOfTau {
             self.g2[i] = (G2Projective::from(self.g2[i]) * power).into_affine();
         }
         true
+    }
+
+    /// Apply one contribution with a fresh scalar drawn from OS entropy.
+    ///
+    /// The scalar never leaves this function — a ceremony's whole point is that no one
+    /// (including the process running it) keeps the toxic waste. Returns `false` only
+    /// if the RNG produced zero, which is not a usable contribution.
+    pub fn contribute_random(&mut self) -> bool {
+        use ark_std::rand::rngs::OsRng;
+        let tau = Fr::rand(&mut OsRng);
+        self.contribute(tau)
     }
 
     /// Check the table is consistent: for sampled `i`, `e(g1[i], g2[0]) == e(g1[0], g2[i])`.
@@ -148,6 +160,16 @@ impl PowersOfTau {
         let bytes = self.to_bytes()?;
         Ok(hex::encode(Sha256::digest(&bytes)))
     }
+}
+
+/// A fresh tau from OS entropy, for one contribution. Never a seed: a reproducible tau
+/// would let anyone who knows the seed reproduce the toxic waste.
+pub fn random_tau() -> Result<Fr, String> {
+    let tau = Fr::rand(&mut OsRng);
+    if tau.is_zero() {
+        return Err("OS entropy produced a zero tau".to_string());
+    }
+    Ok(tau)
 }
 
 /// The genesis hash a transcript's first entry points at.
