@@ -213,6 +213,16 @@ enum Command {
         #[arg(long)]
         seen: Option<PathBuf>,
     },
+    /// Verify a session index against the receipts it lists.
+    ///
+    /// Re-reads every receipt `session.json` names, compares each field, recomputes the
+    /// sha256 Merkle root over the trace roots and refuses any disagreement. Exit codes
+    /// match `verify`: 0 accept, 1 reject, 2 could not verify.
+    VerifySession {
+        /// The session index file (`session.json`).
+        #[arg(long)]
+        index: PathBuf,
+    },
 }
 
 fn main() -> ExitCode {
@@ -475,6 +485,41 @@ fn run() -> Result<ExitCode, String> {
                 &outcome.verdict,
                 Some(receipt.execution_id),
             ))
+        }
+
+        Command::VerifySession { index } => {
+            let outcome = zkagent_service::verify_session(&index).map_err(|e| e.to_string())?;
+            if json_out {
+                let doc = serde_json::json!({
+                    "verdict": if outcome.ok { "accept" } else { "reject" },
+                    "reason_code": if outcome.ok { serde_json::Value::Null } else { serde_json::json!("session_mismatch") },
+                    "reason": if outcome.ok { serde_json::Value::Null } else { serde_json::json!(outcome.problems.first().cloned().unwrap_or_default()) },
+                    "execution_id": serde_json::Value::Null,
+                    "format": zkagent_service::FORMAT_VERSION,
+                    "root": outcome.root,
+                    "stored_root": outcome.stored_root,
+                    "total": outcome.total,
+                    "action_count": outcome.action_count,
+                    "receipt_count": outcome.receipt_count,
+                    "problems": outcome.problems,
+                });
+                println!("{doc}");
+            } else if outcome.ok {
+                println!(
+                    "ACCEPT: {} receipt(s), total {}, root {}",
+                    outcome.receipt_count, outcome.total, outcome.root
+                );
+            } else {
+                println!("REJECT: the session index does not match its receipts");
+                for problem in &outcome.problems {
+                    println!("  - {problem}");
+                }
+            }
+            Ok(if outcome.ok {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            })
         }
 
         Command::Disclose {
