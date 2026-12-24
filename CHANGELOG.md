@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0+2026-12-24
+
+### Added
+
+- `zkagent verify-session` — cross-check a session index against its receipts (service + CLI +
+  `zkagent_verify_session` MCP tool).
+- Trusted-setup ceremony toolkit: `PowersOfTau`, `Transcript`, `qap_evaluations`,
+  `finalize_keys`, `KeyComponents`, `setup_with_tau`, the `zkagent ceremony` CLI and the
+  snarkjs fixture.
+
 ## 0.4.1+2026-11-08
 
 ### Changed
