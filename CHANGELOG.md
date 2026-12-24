@@ -65,6 +65,8 @@
   only (`βu/γ`, `αv/γ`, `w/γ` scaled by `b/c`, `a/c`, `1/c`; the δ side by `b/d`, `a/d`,
   `1/d`; `h·1/d`). `contribute(a, b, c, d)` then `to_proving_key()`; asserted equal to a
   direct `setup_with_tau` at the multiplied scalars.
+- `KeyComponents::to_bytes` / `from_bytes` — the component key serialises and round-trips
+  (asserted in the release test).
 - `CHANGELOG.md`, `VERSIONING.md`, and the version consistency gate in CI.
 - a project mark: SVG, PNG 16 through 512, and an `.ico`.
 - `.mailmap` and `AUTHORS`; one author is one identity again (45 commits, one row).

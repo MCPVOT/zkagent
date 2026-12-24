@@ -425,6 +425,113 @@ impl KeyComponents {
         true
     }
 
+    /// The component key as canonical bytes: each point compressed; each triple flattened.
+    pub fn to_bytes(&self) -> Result<Vec<u8>, String> {
+        let mut out = Vec::new();
+        let g1 = [self.alpha_g1, self.beta_g1, self.delta_g1];
+        let g2 = [self.beta_g2, self.gamma_g2, self.delta_g2];
+        for p in g1 {
+            p.serialize_compressed(&mut out)
+                .map_err(|e| e.to_string())?;
+        }
+        for p in g2 {
+            p.serialize_compressed(&mut out)
+                .map_err(|e| e.to_string())?;
+        }
+        let g1_vec = |v: &[[G1Affine; 3]]| -> Result<Vec<u8>, String> {
+            let mut b = Vec::new();
+            b.extend_from_slice(&(v.len() as u64).to_le_bytes());
+            for t in v {
+                for p in t {
+                    p.serialize_compressed(&mut b).map_err(|e| e.to_string())?;
+                }
+            }
+            Ok(b)
+        };
+        out.extend_from_slice(&g1_vec(&self.gamma_abc)?);
+        out.extend_from_slice(&g1_vec(&self.l_query)?);
+        for v in [&self.h_query, &self.a_query, &self.b_g1_query] {
+            out.extend_from_slice(&(v.len() as u64).to_le_bytes());
+            for p in v {
+                p.serialize_compressed(&mut out)
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        out.extend_from_slice(&(self.b_g2_query.len() as u64).to_le_bytes());
+        for p in &self.b_g2_query {
+            p.serialize_compressed(&mut out)
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(out)
+    }
+
+    /// Read back [`Self::to_bytes`].
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
+        let mut c: &[u8] = bytes;
+        fn take_u64(c: &mut &[u8]) -> Result<usize, String> {
+            if c.len() < 8 {
+                return Err("truncated".into());
+            }
+            let mut h = [0u8; 8];
+            h.copy_from_slice(&c[..8]);
+            *c = &c[8..];
+            Ok(u64::from_le_bytes(h) as usize)
+        }
+        let alpha_g1 = G1Affine::deserialize_compressed(&mut c).map_err(|e| e.to_string())?;
+        let beta_g1 = G1Affine::deserialize_compressed(&mut c).map_err(|e| e.to_string())?;
+        let delta_g1 = G1Affine::deserialize_compressed(&mut c).map_err(|e| e.to_string())?;
+        let beta_g2 = G2Affine::deserialize_compressed(&mut c).map_err(|e| e.to_string())?;
+        let gamma_g2 = G2Affine::deserialize_compressed(&mut c).map_err(|e| e.to_string())?;
+        let delta_g2 = G2Affine::deserialize_compressed(&mut c).map_err(|e| e.to_string())?;
+        let triples = |c: &mut &[u8]| -> Result<Vec<[G1Affine; 3]>, String> {
+            let n = take_u64(c)?;
+            let mut out = Vec::with_capacity(n);
+            for _ in 0..n {
+                out.push([
+                    G1Affine::deserialize_compressed(&mut *c).map_err(|e| e.to_string())?,
+                    G1Affine::deserialize_compressed(&mut *c).map_err(|e| e.to_string())?,
+                    G1Affine::deserialize_compressed(&mut *c).map_err(|e| e.to_string())?,
+                ]);
+            }
+            Ok(out)
+        };
+        let gamma_abc = triples(&mut c)?;
+        let l_query = triples(&mut c)?;
+        let mut read_g1 = |c: &mut &[u8]| -> Result<Vec<G1Affine>, String> {
+            let n = take_u64(c)?;
+            let mut out = Vec::with_capacity(n);
+            for _ in 0..n {
+                out.push(G1Affine::deserialize_compressed(&mut *c).map_err(|e| e.to_string())?);
+            }
+            Ok(out)
+        };
+        let h_query = read_g1(&mut c)?;
+        let a_query = read_g1(&mut c)?;
+        let b_g1_query = read_g1(&mut c)?;
+        let n2 = take_u64(&mut c)?;
+        let mut b_g2_query = Vec::with_capacity(n2);
+        for _ in 0..n2 {
+            b_g2_query.push(G2Affine::deserialize_compressed(&mut c).map_err(|e| e.to_string())?);
+        }
+        if !c.is_empty() {
+            return Err("trailing bytes".into());
+        }
+        Ok(Self {
+            alpha_g1,
+            beta_g1,
+            beta_g2,
+            gamma_g2,
+            delta_g1,
+            delta_g2,
+            gamma_abc,
+            l_query,
+            h_query,
+            a_query,
+            b_g1_query,
+            b_g2_query,
+        })
+    }
+
     /// The finished `ProvingKey`: sum each triple, and take the `vk` points as they are.
     pub fn to_proving_key(&self) -> ark_groth16::ProvingKey<Bn254> {
         use ark_groth16::{ProvingKey, VerifyingKey};
@@ -999,5 +1106,14 @@ mod tests {
         assert_eq!(scaled.vk.gamma_abc_g1, direct2.vk.gamma_abc_g1);
         assert_eq!(scaled.h_query, direct2.h_query);
         assert_eq!(scaled.l_query, direct2.l_query);
+
+        // The component key round-trips through bytes unchanged.
+        let bytes = comp.to_bytes().unwrap();
+        let back = KeyComponents::from_bytes(&bytes).unwrap();
+        let again = back.to_proving_key();
+        assert_eq!(again.vk.alpha_g1, scaled.vk.alpha_g1);
+        assert_eq!(again.vk.gamma_abc_g1, scaled.vk.gamma_abc_g1);
+        assert_eq!(again.h_query, scaled.h_query);
+        assert_eq!(again.l_query, scaled.l_query);
     }
 }
