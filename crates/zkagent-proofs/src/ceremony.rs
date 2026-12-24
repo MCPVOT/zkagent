@@ -293,6 +293,177 @@ pub fn finalize_keys(
     })
 }
 
+/// A phase-2 key in component form, built so that a contribution is only scalar
+/// multiplication by numbers the contributor knows.
+///
+/// The Groth16 queries mix α, β, γ and δ inside one point (`(βu + αv + w)/δ`), which is why
+/// a fresh contributor cannot scale a finished key. Keeping the three terms apart —
+/// `βu/γ`, `αv/γ`, `w/γ` — lets a contribution `(a, b, c, d)` simply scale
+/// `βu/γ` by `b/c`, `αv/γ` by `a/c`, `w/γ` by `1/c` (and the `δ` side by `b/d`, `a/d`,
+/// `1/d`), which is the snarkjs zkey recipe in the arkworks layout.
+#[derive(Debug, Clone)]
+pub struct KeyComponents {
+    /// `[α]_1`.
+    pub alpha_g1: G1Affine,
+    /// `[β]_1`.
+    pub beta_g1: G1Affine,
+    /// `[β]_2`.
+    pub beta_g2: G2Affine,
+    /// `[γ]_2`.
+    pub gamma_g2: G2Affine,
+    /// `[δ]_1`.
+    pub delta_g1: G1Affine,
+    /// `[δ]_2`.
+    pub delta_g2: G2Affine,
+    /// Per instance variable: `[βu/γ, αv/γ, w/γ]`.
+    pub gamma_abc: Vec<[G1Affine; 3]>,
+    /// Per witness variable: `[βu/δ, αv/δ, w/δ]`.
+    pub l_query: Vec<[G1Affine; 3]>,
+    /// `[τ^i·Z(τ)/δ]`.
+    pub h_query: Vec<G1Affine>,
+    /// The `a` query (depends only on τ).
+    pub a_query: Vec<G1Affine>,
+    /// The `b` query in G1 (depends only on τ).
+    pub b_g1_query: Vec<G1Affine>,
+    /// The `b` query in G2 (depends only on τ).
+    pub b_g2_query: Vec<G2Affine>,
+}
+
+impl KeyComponents {
+    /// Build the component key from the table and the QAP points under a first set of
+    /// scalars.
+    pub fn initialize(
+        table: &PowersOfTau,
+        q: &QapEvaluations,
+        alpha: Fr,
+        beta: Fr,
+        gamma: Fr,
+        delta: Fr,
+    ) -> Result<Self, String> {
+        let n = q.domain_size;
+        if table.g1.len() < 2 * n - 1 {
+            return Err(format!(
+                "the table has {} powers; {n} needs at least {}",
+                table.g1.len(),
+                2 * n - 1
+            ));
+        }
+        let gamma_inv = gamma.inverse().ok_or("gamma is zero")?;
+        let delta_inv = delta.inverse().ok_or("delta is zero")?;
+        let n_vars = q.u_g1.len();
+
+        let mut gamma_abc = Vec::with_capacity(q.num_instance_variables);
+        for i in 0..q.num_instance_variables {
+            gamma_abc.push([
+                (G1Projective::from(q.u_g1[i]) * (beta * gamma_inv)).into_affine(),
+                (G1Projective::from(q.v_g1[i]) * (alpha * gamma_inv)).into_affine(),
+                (G1Projective::from(q.w_g1[i]) * gamma_inv).into_affine(),
+            ]);
+        }
+        let mut l_query = Vec::with_capacity(n_vars - q.num_instance_variables);
+        for i in q.num_instance_variables..n_vars {
+            l_query.push([
+                (G1Projective::from(q.u_g1[i]) * (beta * delta_inv)).into_affine(),
+                (G1Projective::from(q.v_g1[i]) * (alpha * delta_inv)).into_affine(),
+                (G1Projective::from(q.w_g1[i]) * delta_inv).into_affine(),
+            ]);
+        }
+        let h_query: Vec<G1Affine> = (0..n - 1)
+            .map(|i| {
+                let z = G1Projective::from(table.g1[n + i]) - G1Projective::from(table.g1[i]);
+                (z * delta_inv).into_affine()
+            })
+            .collect();
+
+        let g1 = G1Projective::generator();
+        let g2 = G2Projective::generator();
+        Ok(Self {
+            alpha_g1: (g1 * alpha).into_affine(),
+            beta_g1: (g1 * beta).into_affine(),
+            beta_g2: (g2 * beta).into_affine(),
+            gamma_g2: (g2 * gamma).into_affine(),
+            delta_g1: (g1 * delta).into_affine(),
+            delta_g2: (g2 * delta).into_affine(),
+            gamma_abc,
+            l_query,
+            h_query,
+            a_query: q.u_g1.clone(),
+            b_g1_query: q.v_g1.clone(),
+            b_g2_query: q.v_g2.clone(),
+        })
+    }
+
+    /// Apply one contribution `(a, b, c, d)` — the new α, β, γ, δ are the old ones times
+    /// these — using only scalar multiplication. Returns `false` if any scalar is zero.
+    pub fn contribute(&mut self, a: Fr, b: Fr, c: Fr, d: Fr) -> bool {
+        if a.is_zero() || b.is_zero() || c.is_zero() || d.is_zero() {
+            return false;
+        }
+        let (Some(c_inv), Some(d_inv)) = (c.inverse(), d.inverse()) else {
+            return false;
+        };
+        self.alpha_g1 = (G1Projective::from(self.alpha_g1) * a).into_affine();
+        self.beta_g1 = (G1Projective::from(self.beta_g1) * b).into_affine();
+        self.beta_g2 = (G2Projective::from(self.beta_g2) * b).into_affine();
+        self.gamma_g2 = (G2Projective::from(self.gamma_g2) * c).into_affine();
+        self.delta_g1 = (G1Projective::from(self.delta_g1) * d).into_affine();
+        self.delta_g2 = (G2Projective::from(self.delta_g2) * d).into_affine();
+
+        for triple in &mut self.gamma_abc {
+            triple[0] = (G1Projective::from(triple[0]) * (b * c_inv)).into_affine();
+            triple[1] = (G1Projective::from(triple[1]) * (a * c_inv)).into_affine();
+            triple[2] = (G1Projective::from(triple[2]) * c_inv).into_affine();
+        }
+        for triple in &mut self.l_query {
+            triple[0] = (G1Projective::from(triple[0]) * (b * d_inv)).into_affine();
+            triple[1] = (G1Projective::from(triple[1]) * (a * d_inv)).into_affine();
+            triple[2] = (G1Projective::from(triple[2]) * d_inv).into_affine();
+        }
+        for point in &mut self.h_query {
+            *point = (G1Projective::from(*point) * d_inv).into_affine();
+        }
+        true
+    }
+
+    /// The finished `ProvingKey`: sum each triple, and take the `vk` points as they are.
+    pub fn to_proving_key(&self) -> ark_groth16::ProvingKey<Bn254> {
+        use ark_groth16::{ProvingKey, VerifyingKey};
+        let gamma_abc_g1: Vec<G1Affine> = self
+            .gamma_abc
+            .iter()
+            .map(|t| {
+                (G1Projective::from(t[0]) + G1Projective::from(t[1]) + G1Projective::from(t[2]))
+                    .into_affine()
+            })
+            .collect();
+        let l_query: Vec<G1Affine> = self
+            .l_query
+            .iter()
+            .map(|t| {
+                (G1Projective::from(t[0]) + G1Projective::from(t[1]) + G1Projective::from(t[2]))
+                    .into_affine()
+            })
+            .collect();
+        let vk = VerifyingKey::<Bn254> {
+            alpha_g1: self.alpha_g1,
+            beta_g2: self.beta_g2,
+            gamma_g2: self.gamma_g2,
+            delta_g2: self.delta_g2,
+            gamma_abc_g1,
+        };
+        ProvingKey {
+            vk,
+            beta_g1: self.beta_g1,
+            delta_g1: self.delta_g1,
+            a_query: self.a_query.clone(),
+            b_g1_query: self.b_g1_query.clone(),
+            b_g2_query: self.b_g2_query.clone(),
+            h_query: self.h_query.clone(),
+            l_query,
+        }
+    }
+}
+
 /// The QAP polynomials evaluated at τ, in the exponent, one entry per variable
 /// (`[u_i(τ)]_1`, `[v_i(τ)]_1`, `[v_i(τ)]_2`, `[w_i(τ)]_1`).
 ///
@@ -795,5 +966,38 @@ mod tests {
         assert_eq!(keys.b_g2_query, direct.b_g2_query);
         assert_eq!(keys.h_query, direct.h_query);
         assert_eq!(keys.l_query, direct.l_query);
+
+        // A contribution scales a stored key exactly as a direct setup at the multiplied
+        // scalars would.
+        let (ra, rb, rc, rd) = (
+            Fr::from(2u64),
+            Fr::from(7u64),
+            Fr::from(17u64),
+            Fr::from(19u64),
+        );
+        let mut comp =
+            KeyComponents::initialize(&table, &q, alpha, beta, gamma, Fr::from(13u64)).unwrap();
+        assert!(comp.contribute(ra, rb, rc, rd));
+        let scaled = comp.to_proving_key();
+        let direct2 = crate::setup::setup_with_tau(
+            build_circuit(&policy, &receipt, &actions),
+            crate::setup::SetupScalars {
+                tau,
+                alpha: alpha * ra,
+                beta: beta * rb,
+                gamma: gamma * rc,
+                delta: Fr::from(13u64) * rd,
+            },
+            g1,
+            g2,
+        )
+        .unwrap();
+        assert_eq!(scaled.vk.alpha_g1, direct2.vk.alpha_g1);
+        assert_eq!(scaled.vk.beta_g2, direct2.vk.beta_g2);
+        assert_eq!(scaled.vk.gamma_g2, direct2.vk.gamma_g2);
+        assert_eq!(scaled.vk.delta_g2, direct2.vk.delta_g2);
+        assert_eq!(scaled.vk.gamma_abc_g1, direct2.vk.gamma_abc_g1);
+        assert_eq!(scaled.h_query, direct2.h_query);
+        assert_eq!(scaled.l_query, direct2.l_query);
     }
 }

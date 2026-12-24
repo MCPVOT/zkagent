@@ -61,6 +61,10 @@
   `[τ^i·Z(τ)] = [τ^{n+i}] − [τ^i]` for the `h` query (the table must hold `2n − 1` powers).
   Asserted field-by-field equal to `setup_with_tau` at the same τ and scalars in the
   release-only test.
+- `KeyComponents` — a phase-2 key in split form so a contribution is scalar multiplication
+  only (`βu/γ`, `αv/γ`, `w/γ` scaled by `b/c`, `a/c`, `1/c`; the δ side by `b/d`, `a/d`,
+  `1/d`; `h·1/d`). `contribute(a, b, c, d)` then `to_proving_key()`; asserted equal to a
+  direct `setup_with_tau` at the multiplied scalars.
 - `CHANGELOG.md`, `VERSIONING.md`, and the version consistency gate in CI.
 - a project mark: SVG, PNG 16 through 512, and an `.ico`.
 - `.mailmap` and `AUTHORS`; one author is one identity again (45 commits, one row).

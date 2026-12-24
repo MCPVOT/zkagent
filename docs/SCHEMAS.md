@@ -92,6 +92,23 @@ never appears in an artifact.
 | `root` | `String` | The root this path walks to, hex-encoded little-endian. |
 | `path` | `Vec<PathStep>` | Sibling hashes, leaf level first. |
 
+## `KeyComponents`
+
+| field | type | meaning |
+| --- | --- | --- |
+| `alpha_g1` | `G1Affine` | `[α]_1`. |
+| `beta_g1` | `G1Affine` | `[β]_1`. |
+| `beta_g2` | `G2Affine` | `[β]_2`. |
+| `gamma_g2` | `G2Affine` | `[γ]_2`. |
+| `delta_g1` | `G1Affine` | `[δ]_1`. |
+| `delta_g2` | `G2Affine` | `[δ]_2`. |
+| `gamma_abc` | `Vec<[G1Affine; 3]>` | Per instance variable: `[βu/γ, αv/γ, w/γ]`. |
+| `l_query` | `Vec<[G1Affine; 3]>` | Per witness variable: `[βu/δ, αv/δ, w/δ]`. |
+| `h_query` | `Vec<G1Affine>` | `[τ^i·Z(τ)/δ]`. |
+| `a_query` | `Vec<G1Affine>` | The `a` query (depends only on τ). |
+| `b_g1_query` | `Vec<G1Affine>` | The `b` query in G1 (depends only on τ). |
+| `b_g2_query` | `Vec<G2Affine>` | The `b` query in G2 (depends only on τ). |
+
 ## `Keys`
 
 | field | type | meaning |

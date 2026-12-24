@@ -119,8 +119,13 @@ below is run and the flag becomes `ceremony:<id>`.
   and the QAP points: `[τ^i·Z(τ)] = [τ^{n+i}] − [τ^i]` for the `h` query (so the table must
   hold `2n − 1` powers), the `l` and `gamma_abc` queries as `(βu + αv + w)/δ` and `/γ`. The
   same release test asserts every field equals `setup_with_tau` at the same τ and scalars.
-  Still missing: applying contributions multiplicatively to a stored key (snarkjs-style)
-  and the `snarkjs zkey verify` fixture.
+- **In place now (phase 2, contributions):** `KeyComponents` — the key in split form
+  (`βu/γ`, `αv/γ`, `w/γ` per instance; the same over δ per witness; `h_query`; `a`/`b`
+  queries) so `contribute(a, b, c, d)` is pure scalar multiplication (`b/c`, `a/c`, `1/c`;
+  `b/d`, `a/d`, `1/d`; `h·1/d`) and `to_proving_key()` sums the triples. Tested: initialize
+  with (3,5,11,13), contribute (2,7,17,19), and the result equals a direct setup at
+  (6,35,187,247) field by field. Still missing: serialising `KeyComponents`, the CLI
+  `finalize/contribute` steps, and the `snarkjs zkey verify` fixture.
 - **In place now:** `zkagent_proofs::setup_with_tau(circuit, SetupScalars { tau, alpha,
   beta, gamma, delta }, g1, g2)` — the first piece of the plan. Four tests pin it:
   `the_reproduced_setup_matches_ark_groth16_at_the_same_tau` builds the same key with
