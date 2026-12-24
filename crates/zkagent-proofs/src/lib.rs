@@ -8,11 +8,13 @@
 
 #![deny(unsafe_code)]
 
+pub mod ceremony;
 pub mod circuit;
 mod keyfile;
 pub mod merkle;
 pub mod prover;
 pub mod setup;
 
+pub use ceremony::PowersOfTau;
 pub use circuit::{build_circuit, public_inputs, CircuitField, PolicyConformanceCircuit};
-pub use setup::{canonical_generators, setup_with_tau};
+pub use setup::{canonical_generators, setup_with_tau, SetupScalars};

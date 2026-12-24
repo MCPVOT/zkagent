@@ -89,6 +89,11 @@ below is run and the flag becomes `ceremony:<id>`.
   whole ceremony only if the circuit is mirrored in circom, which it is not.
 - **In place now:** `vk_sha256` / `pk_sha256` on setup output, so a deployment
   can pin the key pair and detect substitution.
+- **In place now:** `zkagent_proofs::PowersOfTau` — phase 1 as a table of `τ^i` in G1 and G2:
+  `init(len)`, `contribute(tau)` (multiplies entry `i` by `τ^i`; refuses zero), `verify()`
+  (sampled pairing checks `e(g1[i], g2[0]) == e(g1[0], g2[i])`). Tests: two contributions
+  multiply to one secret, a contributed table verifies, a zero contribution is refused, a
+  tampered entry fails. Still missing: the serialization of the table and the transcript.
 - **In place now:** `zkagent_proofs::setup_with_tau(circuit, SetupScalars { tau, alpha,
   beta, gamma, delta }, g1, g2)` — the first piece of the plan. Four tests pin it:
   `the_reproduced_setup_matches_ark_groth16_at_the_same_tau` builds the same key with

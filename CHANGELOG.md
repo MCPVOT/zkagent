@@ -34,6 +34,11 @@
   crate. This is the first piece a ceremony builds on. Tested for parity against the
   crate's own generator at the same tau (every field byte-equal), for a proof that
   verifies, and for a tau inside the evaluation domain being refused.
+- `zkagent-proofs::PowersOfTau` — phase 1 of the ceremony: a table of `τ^i` in G1 and G2
+  with `init`, `contribute(tau)` (multiplies entry `i` by `τ^i`, refuses zero) and
+  `verify()` (sampled pairing check `e(g1[i], g2[0]) == e(g1[0], g2[i])`). Five tests:
+  two contributions multiply to one secret, a contributed table verifies, zero is
+  refused, a tampered entry fails.
 - `CHANGELOG.md`, `VERSIONING.md`, and the version consistency gate in CI.
 - a project mark: SVG, PNG 16 through 512, and an `.ico`.
 - `.mailmap` and `AUTHORS`; one author is one identity again (45 commits, one row).

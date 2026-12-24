@@ -142,6 +142,13 @@ never appears in an artifact.
 | `chain_id` | `u64` | Chain id. |
 | `targets` | `Vec<u64>` | Allowed target ids. |
 
+## `PowersOfTau`
+
+| field | type | meaning |
+| --- | --- | --- |
+| `g1` | `Vec<G1Affine>` | G1 powers. |
+| `g2` | `Vec<G2Affine>` | G2 powers. |
+
 ## `ProofBytes`
 
 | field | type | meaning |
