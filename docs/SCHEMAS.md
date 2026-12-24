@@ -224,6 +224,8 @@ never appears in an artifact.
 | `keys_dir` | `PathBuf` | Directory the key pair was written to. |
 | `verifying_key_bytes` | `usize` | Size of the verifying key, bytes. |
 | `proving_key_bytes` | `usize` | Size of the proving key, bytes. |
+| `vk_sha256` | `String` | sha256 of `vk.bin` as 64 hex chars. A deployment pins this: a different verifying key (from a re-run setup or a ceremony) is then visible in one comparison. |
+| `pk_sha256` | `String` | sha256 of `pk.bin` as 64 hex chars. |
 
 ## `SignatureBytes`
 

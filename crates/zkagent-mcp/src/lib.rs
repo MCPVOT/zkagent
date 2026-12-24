@@ -399,6 +399,8 @@ fn tool_setup(args: &Value) -> Result<Value, RpcError> {
         "keys_dir": outcome.keys_dir.display().to_string(),
         "verifying_key_bytes": outcome.verifying_key_bytes,
         "proving_key_bytes": outcome.proving_key_bytes,
+        "vk_sha256": outcome.vk_sha256,
+        "pk_sha256": outcome.pk_sha256,
         "note": "single-party trusted setup; not a ceremony"
     })))
 }

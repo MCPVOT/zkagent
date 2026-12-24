@@ -281,12 +281,25 @@ fn run() -> Result<ExitCode, String> {
                 None => zkagent_service::setup_random(&out),
             }
             .map_err(|e| e.to_string())?;
-            println!(
-                "setup complete: {} (vk {} B, pk {} B)",
-                outcome.keys_dir.display(),
-                outcome.verifying_key_bytes,
-                outcome.proving_key_bytes
-            );
+            if json_out {
+                let doc = serde_json::json!({
+                    "keys_dir": outcome.keys_dir.display().to_string(),
+                    "verifying_key_bytes": outcome.verifying_key_bytes,
+                    "proving_key_bytes": outcome.proving_key_bytes,
+                    "vk_sha256": outcome.vk_sha256,
+                    "pk_sha256": outcome.pk_sha256,
+                    "setup": "single-party (not a ceremony)",
+                });
+                println!("{doc}");
+            } else {
+                println!(
+                    "setup complete: {} (vk {} B, pk {} B)\nvk_sha256 {}",
+                    outcome.keys_dir.display(),
+                    outcome.verifying_key_bytes,
+                    outcome.proving_key_bytes,
+                    outcome.vk_sha256
+                );
+            }
             Ok(ExitCode::SUCCESS)
         }
 

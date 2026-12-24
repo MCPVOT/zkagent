@@ -25,6 +25,10 @@
 - the MCP server exposes the same check as `zkagent_verify_session` (`{"index_path": …}`),
   with a test that a matching index accepts and a tampered total rejects with
   `session_mismatch`.
+- `setup` output now carries `vk_sha256` and `pk_sha256`, so a deployment can pin the
+  verifying key (a substituted or re-generated key pair shows in one comparison); the CLI
+  prints `--json` for setup too. `docs/CEREMONY.md` is the plan for the multi-party trusted
+  setup, what a contribution transcript is, and what is not implemented yet.
 - `CHANGELOG.md`, `VERSIONING.md`, and the version consistency gate in CI.
 - a project mark: SVG, PNG 16 through 512, and an `.ico`.
 - `.mailmap` and `AUTHORS`; one author is one identity again (45 commits, one row).

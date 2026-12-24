@@ -32,6 +32,8 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use sha2::Digest;
+
 use zkagent_core::{Action, Authority, Policy, Receipt, SeenExecutions, SECRET_KEY_BYTES};
 use zkagent_proofs::prover::{
     prove as prove_circuit, setup as run_setup, setup_random as run_setup_random, Keys, ProofBytes,
@@ -95,6 +97,11 @@ pub struct SetupOutcome {
     pub verifying_key_bytes: usize,
     /// Size of the proving key, bytes.
     pub proving_key_bytes: usize,
+    /// sha256 of `vk.bin` as 64 hex chars. A deployment pins this: a different verifying key
+    /// (from a re-run setup or a ceremony) is then visible in one comparison.
+    pub vk_sha256: String,
+    /// sha256 of `pk.bin` as 64 hex chars.
+    pub pk_sha256: String,
 }
 
 /// What [`verify`] concluded.
@@ -154,6 +161,8 @@ fn setup_impl(
         keys_dir: keys_dir.to_path_buf(),
         verifying_key_bytes: vk.len(),
         proving_key_bytes: pk.len(),
+        vk_sha256: hex::encode(sha2::Sha256::digest(&vk)),
+        pk_sha256: hex::encode(sha2::Sha256::digest(&pk)),
     })
 }
 
