@@ -103,7 +103,13 @@ below is run and the flag becomes `ceremony:<id>`.
   `ceremony contribute --table … --transcript … --contributor NAME [--note TEXT]`
   (a fresh tau from OS entropy; nothing is written if the pairing check fails),
   `ceremony verify --table … --transcript …` (exit 0 accept, 1 reject with the problems
-  listed, 2 an unreadable file). Still missing: phase 2.
+  listed, 2 an unreadable file).
+- **In place now (phase 2, first step):** `PowersOfTau::lagrange_g1(n)` / `lagrange_g2(n)` —
+  the Lagrange basis evaluated in the exponent from the monomial powers, via an inverse FFT
+  over group points (`ark-poly`'s `DomainCoeff` covers curve points). Both match the closed
+  form `L_k(τ) = (1/n) Σ_j ω^{-kj} τ^j` in tests. Still missing: the QAP linear combination
+  (`a_i(τ) = Σ_k A[k][i]·L_k(τ)`), the α/β/γ/δ contributions, and the `snarkjs zkey verify`
+  fixture.
 - **In place now:** `zkagent_proofs::setup_with_tau(circuit, SetupScalars { tau, alpha,
   beta, gamma, delta }, g1, g2)` — the first piece of the plan. Four tests pin it:
   `the_reproduced_setup_matches_ark_groth16_at_the_same_tau` builds the same key with

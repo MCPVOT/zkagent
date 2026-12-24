@@ -47,6 +47,10 @@
   from OS entropy and writes nothing if the table fails its pairing check; `verify` is
   read-only and exits 0 accept / 1 reject / 2 unreadable, with `--json` giving the usual
   verdict document plus `len`, `fingerprint`, `entries`, `head` and `problems`.
+- `PowersOfTau::lagrange_g1(n)` / `lagrange_g2(n)` — the Lagrange basis in the exponent,
+  computed with an inverse FFT over group points. This is the "prepare phase 2" step that
+  turns monomial powers of τ into the Lagrange evaluations the QAP is written in; both
+  groups match the closed form `L_k(τ) = (1/n) Σ_j ω^{-kj} τ^j` in tests.
 - `CHANGELOG.md`, `VERSIONING.md`, and the version consistency gate in CI.
 - a project mark: SVG, PNG 16 through 512, and an `.ico`.
 - `.mailmap` and `AUTHORS`; one author is one identity again (45 commits, one row).

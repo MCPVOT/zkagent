@@ -16,6 +16,7 @@
 use ark_bn254::{Bn254, Fr, G1Affine, G1Projective, G2Affine, G2Projective};
 use ark_ec::{pairing::Pairing, CurveGroup, PrimeGroup};
 use ark_ff::{Field, One, UniformRand, Zero};
+use ark_poly::{EvaluationDomain, GeneralEvaluationDomain};
 use ark_serialize::{CanonicalDeserialize, CanonicalSerialize};
 use ark_std::rand::rngs::OsRng;
 use serde::{Deserialize, Serialize};
@@ -153,6 +154,61 @@ impl PowersOfTau {
             return Err("trailing bytes after the table".to_string());
         }
         Ok(Self { g1, g2 })
+    }
+
+    /// `[L_k(τ)]_1`, the Lagrange basis evaluated in the exponent, from the monomial powers.
+    ///
+    /// `L_k(x) = (1/n) Σ_j ω^{-kj} x^j`, so with `p_j = [τ^j]` a length-`n` inverse FFT over
+    /// group points gives all `n` evaluations at once (`ark-poly`'s `DomainCoeff` blanket
+    /// impl covers curve points). `n` must be a power of two and the table at least `n` long.
+    /// This is the "prepare phase 2" step: the QAP is expressed in the Lagrange basis, and
+    /// `a_i(τ) = Σ_k A[k][i]·L_k(τ)` becomes a linear combination of these points.
+    pub fn lagrange_g1(&self, n: usize) -> Result<Vec<G1Affine>, String> {
+        if n == 0 || !n.is_power_of_two() {
+            return Err("n must be a power of two".to_string());
+        }
+        if self.g1.len() < n {
+            return Err(format!(
+                "the table has {} powers, fewer than {n}",
+                self.g1.len()
+            ));
+        }
+        let domain = GeneralEvaluationDomain::<Fr>::new(n)
+            .ok_or_else(|| "no evaluation domain of that size".to_string())?;
+        if domain.size() != n {
+            return Err("the domain is not exactly n".to_string());
+        }
+        let mut points: Vec<G1Projective> = self.g1[..n]
+            .iter()
+            .map(|p| G1Projective::from(*p))
+            .collect();
+        domain.ifft_in_place(&mut points);
+        Ok(points.into_iter().map(|p| p.into_affine()).collect())
+    }
+
+    /// `[L_k(τ)]_2` — the same Lagrange evaluations in G2, for the `v_i(τ)` half of the
+    /// proving key's `b` query.
+    pub fn lagrange_g2(&self, n: usize) -> Result<Vec<G2Affine>, String> {
+        if n == 0 || !n.is_power_of_two() {
+            return Err("n must be a power of two".to_string());
+        }
+        if self.g2.len() < n {
+            return Err(format!(
+                "the table has {} G2 powers, fewer than {n}",
+                self.g2.len()
+            ));
+        }
+        let domain = GeneralEvaluationDomain::<Fr>::new(n)
+            .ok_or_else(|| "no evaluation domain of that size".to_string())?;
+        if domain.size() != n {
+            return Err("the domain is not exactly n".to_string());
+        }
+        let mut points: Vec<G2Projective> = self.g2[..n]
+            .iter()
+            .map(|p| G2Projective::from(*p))
+            .collect();
+        domain.ifft_in_place(&mut points);
+        Ok(points.into_iter().map(|p| p.into_affine()).collect())
     }
 
     /// sha256 of [`Self::to_bytes`], as 64 hex characters.
@@ -308,6 +364,7 @@ fn short(value: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ark_ff::FftField;
 
     #[test]
     fn init_gives_the_generator_everywhere() {
@@ -416,5 +473,42 @@ mod tests {
         let back = Transcript::from_json(&text).unwrap();
         assert_eq!(tr, back);
         assert!(back.verify(&pot).is_ok());
+    }
+
+    #[test]
+    fn lagrange_evaluations_match_the_closed_form() {
+        let n = 8;
+        let mut pot = PowersOfTau::init(n);
+        assert!(pot.contribute(Fr::from(7u64)));
+        let got = pot.lagrange_g1(n).unwrap();
+        let omega = Fr::get_root_of_unity(n as u64).unwrap();
+        let n_inv = Fr::from(n as u64).inverse().unwrap();
+        for (k, point) in got.iter().enumerate() {
+            let mut acc = G1Projective::zero();
+            for (j, base) in pot.g1.iter().enumerate() {
+                let e = ((n - (k * j) % n) % n) as u64;
+                let c = omega.pow([e]) * n_inv;
+                acc += G1Projective::from(*base) * c;
+            }
+            assert_eq!(*point, acc.into_affine(), "k={k}");
+        }
+    }
+
+    #[test]
+    fn lagrange_g2_matches_the_closed_form() {
+        let n = 8;
+        let mut pot = PowersOfTau::init(n);
+        assert!(pot.contribute(Fr::from(7u64)));
+        let got = pot.lagrange_g2(n).unwrap();
+        let omega = Fr::get_root_of_unity(n as u64).unwrap();
+        let n_inv = Fr::from(n as u64).inverse().unwrap();
+        for k in [0usize, 3] {
+            let mut acc = G2Projective::zero();
+            for (j, base) in pot.g2.iter().enumerate() {
+                let e = ((n - (k * j) % n) % n) as u64;
+                acc += G2Projective::from(*base) * (omega.pow([e]) * n_inv);
+            }
+            assert_eq!(got[k], acc.into_affine(), "k={k}");
+        }
     }
 }
