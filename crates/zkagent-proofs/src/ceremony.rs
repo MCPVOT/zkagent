@@ -673,9 +673,17 @@ where
         u[i] += G1Projective::from(lag_g1[matrices.num_constraints + i]);
     }
     for (k, row) in matrices.b.iter().enumerate() {
-        let point = G2Projective::from(lag_g2[k]);
-        for (coeff, var) in row {
-            v2[*var] += point * *coeff;
+        let base = G2Projective::from(lag_g2[k]);
+        if row.len() < 8 {
+            for (coeff, var) in row {
+                v2[*var] += base * *coeff;
+            }
+        } else {
+            let scalars: Vec<CircuitField> = row.iter().map(|(c, _)| *c).collect();
+            let table = ark_ec::scalar_mul::BatchMulPreprocessing::new(base, row.len());
+            for ((_, var), p) in row.iter().zip(table.batch_mul(&scalars)) {
+                v2[*var] += p;
+            }
         }
     }
 
