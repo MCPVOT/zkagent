@@ -594,6 +594,73 @@ pub struct QapEvaluations {
     pub w_g1: Vec<G1Affine>,
 }
 
+impl QapEvaluations {
+    /// Canonical bytes: `domain_size`, `num_instance_variables`, then the four point
+    /// vectors (each length-prefixed, points compressed). Deterministic, so its hash
+    /// identifies the evaluation.
+    pub fn to_bytes(&self) -> Result<Vec<u8>, String> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&(self.domain_size as u64).to_le_bytes());
+        out.extend_from_slice(&(self.num_instance_variables as u64).to_le_bytes());
+        for v in [&self.u_g1, &self.v_g1, &self.w_g1] {
+            out.extend_from_slice(&(v.len() as u64).to_le_bytes());
+            for p in v {
+                p.serialize_compressed(&mut out)
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        out.extend_from_slice(&(self.v_g2.len() as u64).to_le_bytes());
+        for p in &self.v_g2 {
+            p.serialize_compressed(&mut out)
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(out)
+    }
+
+    /// Read back [`Self::to_bytes`].
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
+        let mut c = bytes;
+        fn take_u64(c: &mut &[u8]) -> Result<u64, String> {
+            if c.len() < 8 {
+                return Err("truncated".into());
+            }
+            let mut h = [0u8; 8];
+            h.copy_from_slice(&c[..8]);
+            *c = &c[8..];
+            Ok(u64::from_le_bytes(h))
+        }
+        let domain_size = take_u64(&mut c)? as usize;
+        let num_instance_variables = take_u64(&mut c)? as usize;
+        let g1 = |c: &mut &[u8]| -> Result<Vec<G1Affine>, String> {
+            let n = take_u64(c)? as usize;
+            let mut out = Vec::with_capacity(n);
+            for _ in 0..n {
+                out.push(G1Affine::deserialize_compressed(&mut *c).map_err(|e| e.to_string())?);
+            }
+            Ok(out)
+        };
+        let u_g1 = g1(&mut c)?;
+        let v_g1 = g1(&mut c)?;
+        let w_g1 = g1(&mut c)?;
+        let n2 = take_u64(&mut c)? as usize;
+        let mut v_g2 = Vec::with_capacity(n2);
+        for _ in 0..n2 {
+            v_g2.push(G2Affine::deserialize_compressed(&mut c).map_err(|e| e.to_string())?);
+        }
+        if !c.is_empty() {
+            return Err("trailing bytes".into());
+        }
+        Ok(Self {
+            domain_size,
+            num_instance_variables,
+            u_g1,
+            v_g1,
+            v_g2,
+            w_g1,
+        })
+    }
+}
+
 /// The variable count of the QAP: instances (including the constant one) plus witnesses.
 pub fn qap_variable_count<C>(circuit: C) -> Result<usize, String>
 where
