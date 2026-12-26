@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.5.3+2026-12-26
+
+### Fixed
+
+- `SeenExecutions::record` — the replay gate — takes an exclusive advisory lock on a sibling
+  `<file>.lock` and re-reads the file under it, so two verifiers sharing one seen file can no
+  longer both accept the same execution id; the seen file's temp name carries the pid and is
+  fsynced before the rename.
+- `write_json` and every ceremony file are written atomically (temp + fsync + rename); the
+  ceremony module's private `write_atomic` duplicate is folded into the service helper.
+
+### Security
+
+- Dependency advisories from the new audit gate, all fixed by upgrading within the existing
+  constraints except one documented ignore:
+  `serde_json` 1.0.154 → 1.0.157 (RUSTSEC-2026-0649/0650/0659),
+  `url` 2.5.8 → 2.5.9 (RUSTSEC-2026-0592, the `gateway` feature path),
+  `ark-crypto-primitives` 0.5.0 → 0.5.1 (RUSTSEC-2026-0664 `MultiPath::verify`, which
+  zkagent never calls — its own Merkle tree is in `zkagent-proofs::merkle` — and 0.5.0 was
+  yanked), `ed25519-dalek` 2.2 → 3.0 pulling `curve25519-dalek` 5.1.1 (RUSTSEC-2026-0620,
+  AVX-512 scalar-multiplication bug), `serde` 1.0.230 (1.0.229 was yanked).
+- `.cargo/audit.toml` records the one remaining advisory: `tracing-subscriber` 0.2.25
+  (RUSTSEC-2025-0055) is pulled in only by `ark-relations`' `std` feature; no zkagent code
+  initialises a tracing subscriber or logs user input through it, and no fixed 0.2.x exists.
+- The CI `dependency advisories` job gets `permissions: checks: write` so the action can
+  publish its check run.
+
+### Added
+
+- CI job **ignored tests in release**: `cargo test --release --all-features -- --ignored` —
+  the real-circuit ceremony parity test against `LibsnarkReduction` was `#[ignore]`d and so
+  ran nowhere in CI.
+- CI job **dependency advisories** (`rustsec/audit-check` against `Cargo.lock`).
+- Release matrix gains `zkagent-linux-aarch64` (`aarch64-unknown-linux-gnu`, cross-linked with
+  `gcc-aarch64-linux-gnu`) and `zkagent-macos-x86_64`; the `publish` job now runs only on
+  tags, so `workflow_dispatch` builds all five targets without inventing a release.
+
+### Changed
+
+- `docs/ARCHITECTURE.md`: the replay-state limits paragraph says the lock and atomic writes
+  instead of "assumes a single writer", which is no longer true.
+
 ## 0.5.2+2026-12-25
 
 ### Fixed

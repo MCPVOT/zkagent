@@ -425,19 +425,36 @@ pub fn read_json<T: for<'de> serde::Deserialize<'de>>(path: &Path) -> Result<T, 
     serde_json::from_str(&raw).map_err(|e| ServiceError::malformed(path, e))
 }
 
-/// Write any JSON artifact, pretty-printed.
+/// Write any JSON artifact, pretty-printed, atomically (temp file + fsync + rename).
+///
+/// A crash leaves the previous file intact rather than a truncated artifact, and a
+/// reader never sees half a document.
 ///
 /// # Errors
 /// Returns [`ServiceError::Io`] or [`ServiceError::Malformed`] on failure.
 pub fn write_json<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), ServiceError> {
     let text = serde_json::to_string_pretty(value)
         .map_err(|e| ServiceError::malformed(path, format!("serialise: {e}")))?;
+    write_atomic(path, text.as_bytes())
+}
+
+/// Write `bytes` to `path` via a sibling temp file, fsync and a rename.
+///
+/// The temp name carries the process id so two writers can never share it.
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ServiceError> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent).map_err(|e| ServiceError::io(parent, e))?;
         }
     }
-    fs::write(path, text).map_err(|e| ServiceError::io(path, format!("write: {e}")))
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{}.tmp", std::process::id()));
+    let tmp: PathBuf = path.with_file_name(name);
+    let mut f = fs::File::create(&tmp).map_err(|e| ServiceError::io(&tmp, e))?;
+    f.write_all(bytes).map_err(|e| ServiceError::io(&tmp, e))?;
+    f.sync_all().map_err(|e| ServiceError::io(&tmp, e))?;
+    drop(f);
+    fs::rename(&tmp, path).map_err(|e| ServiceError::io(path, e))
 }
 
 /// Resolve an [`AuthorityKey`] into a usable authority.
