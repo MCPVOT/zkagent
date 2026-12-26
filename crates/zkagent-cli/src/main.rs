@@ -198,8 +198,9 @@ enum Command {
         #[arg(long)]
         blocks: PathBuf,
     },
-    /// Run a phase-1 trusted-setup ceremony over files: powers of tau, contributions,
-    /// transcript. Phase 2 (turning the table into pk.bin/vk.bin) is not built yet.
+    /// Run a trusted-setup ceremony over files: phase 1 (powers of tau, contributions,
+    /// transcript) and phase 2 (component keys → pk.bin/vk.bin). No ceremony has been run yet;
+    /// see docs/CEREMONY.md for what each checkpoint proves.
     Ceremony {
         /// The ceremony step.
         #[command(subcommand)]
@@ -243,8 +244,9 @@ enum CeremonyAction {
         /// Path of the transcript file to create.
         #[arg(long)]
         transcript: PathBuf,
-        /// Number of powers (at least 8,192 for this circuit's domain).
-        #[arg(long, default_value_t = 8192)]
+        /// Number of powers. Phase 2 needs at least `2n − 1` — 16,383 for this circuit's
+        /// 8,192 evaluation domain — so a smaller table only serves phase 1.
+        #[arg(long, default_value_t = 16384)]
         len: usize,
     },
     /// Add one contribution: a fresh tau from OS entropy, applied to every entry.

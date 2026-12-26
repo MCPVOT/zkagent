@@ -19,6 +19,8 @@
 ### Changed
 
 - `zkagent-proofs` denies `missing_docs`.
+- `zkagent ceremony init --len` defaults to 16,384 powers (a table phase 2 can use), was 8,192;
+  its help text now says both phases are commands instead of "phase 2 not built yet".
 - Removed unused dependencies: `ark-bn254`, `ark-ec`, `ark-ff`, `ark-serialize`, `ark-std` from
   `zkagent-core` (it uses no arkworks crate) and `clap` from `zkagent-verifier`; crate manifests
   inherit `repository.workspace`.
