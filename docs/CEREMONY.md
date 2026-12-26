@@ -196,3 +196,21 @@ Estimate, before it was built: **2–3 focused days** for the three pieces plus 
 test; the risk sits in the contribution arithmetic, not in the plumbing. What was built
 instead of a `.zkey` round-trip is the `ceremony_fixture.py` check above (`snarkjs groth16
 verify` on our proof bytes), because `zkey verify` needs the circom mirror.
+
+## Rehearsal (single machine, 2026-12-26)
+
+A rehearsal, **not** a ceremony: one operator, three contributor names, to measure the steps
+and catch a broken path before a real run. `zkagent 0.6.0`, release build, 50 % CPU quota.
+
+| step | time | notes |
+|---|---|---|
+| `ceremony init` (16,384 powers) | < 1 s | `pot.bin` 1,572,872 B, transcript 1,031 B |
+| `ceremony contribute` × 3 | 12–13 s each | one fresh τ from OS entropy; transcript +1 entry |
+| `ceremony verify` | 4 s | pairing consistency + transcript chain |
+| `ceremony init-keys` | 36 s | QAP evaluations for the 7,442 constraints; a later run on the same table loads `<keys>.qap` |
+| `ceremony contribute-keys` × 2 | 4 s each | four fresh scalars |
+| `ceremony finish` | 2 s | `vk.bin` 776 B, `pk.bin` 1,449,328 B — the single-party sizes |
+
+The resulting key pair proved and verified the README fixture (`prove` 2 s, `verify`
+ACCEPT). What remains is a real ceremony: independent parties, published transcripts, and a
+`vk_sha256` registered in the release notes and checked by `zkagent verify`.
