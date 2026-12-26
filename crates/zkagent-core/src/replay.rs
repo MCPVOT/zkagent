@@ -31,14 +31,29 @@
 //!
 //! # Limits
 //!
-//! The set only grows; there is no pruning or expiry (see the roadmap). It also
-//! assumes a single writer — two verifiers sharing one file can interleave a
-//! load/record pair. Both are stated rather than papered over.
+//! The set only grows; there is no pruning or expiry (see the roadmap).
+//!
+//! # Concurrency
+//!
+//! [`SeenExecutions::record`] takes an exclusive advisory lock on a sibling
+//! `<file>.lock` and re-reads the file under it, so two verifiers sharing one seen
+//! file cannot both accept the same execution id: the second one sees the first
+//! one's id and is told it is a duplicate. [`SeenExecutions::load`] takes no lock —
+//! writers publish by rename, so a reader always sees a whole file.
 
 use std::collections::BTreeSet;
-use std::fs;
+use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+
+/// An exclusive advisory lock on the sibling lock file, released on drop.
+struct FileLock(File);
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
 
 /// Why the seen-set could not be loaded or persisted.
 #[derive(Debug)]
@@ -158,20 +173,67 @@ impl SeenExecutions {
     /// Returns `Ok(false)` when the id was already present, so a caller can
     /// treat "already recorded" as the replay signal without a separate check.
     ///
+    /// The check-then-write runs under an exclusive lock on `<file>.lock` and
+    /// re-reads the file first, so a concurrent verifier recording the same id
+    /// gets `Ok(false)` rather than both accepting it.
+    ///
     /// # Errors
-    /// Returns [`ReplayError::Io`] if the set could not be persisted. The
-    /// in-memory set is only updated after the write succeeds, so a failed save
-    /// cannot leave the verifier believing it recorded something it did not.
+    /// Returns [`ReplayError::Io`] if the set could not be persisted or the lock
+    /// could not be taken, and [`ReplayError::Corrupt`] if the file on disk is
+    /// unreadable. The in-memory set is only updated after the write succeeds, so
+    /// a failed save cannot leave the verifier believing it recorded something it
+    /// did not.
     pub fn record(&mut self, execution_id: u64) -> Result<bool, ReplayError> {
         if self.ids.contains(&execution_id) {
             return Ok(false);
         }
 
-        let mut next = self.ids.clone();
+        let _guard = self.lock()?;
+        let current = Self::load(&self.path)?;
+        if current.ids.contains(&execution_id) {
+            self.ids = current.ids;
+            return Ok(false);
+        }
+
+        let mut next = current.ids;
         next.insert(execution_id);
         self.persist(&next)?;
         self.ids = next;
         Ok(true)
+    }
+
+    /// Take the exclusive lock that serialises `record` across processes.
+    fn lock(&self) -> Result<FileLock, ReplayError> {
+        let lock_path = self.lock_path();
+        if let Some(parent) = lock_path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent).map_err(|e| ReplayError::Io {
+                    path: lock_path.clone(),
+                    detail: e.to_string(),
+                })?;
+            }
+        }
+        let file = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(&lock_path)
+            .map_err(|e| ReplayError::Io {
+                path: lock_path.clone(),
+                detail: e.to_string(),
+            })?;
+        file.lock().map_err(|e| ReplayError::Io {
+            path: lock_path.clone(),
+            detail: e.to_string(),
+        })?;
+        Ok(FileLock(file))
+    }
+
+    /// The sibling lock file: `ids.json` -> `ids.json.lock`.
+    fn lock_path(&self) -> PathBuf {
+        let mut name = self.path.file_name().unwrap_or_default().to_os_string();
+        name.push(".lock");
+        self.path.with_file_name(name)
     }
 
     /// Write `ids` to disk atomically (temp file + rename).
@@ -184,8 +246,11 @@ impl SeenExecutions {
             detail: e.to_string(),
         })?;
 
-        // Same directory, so the rename stays on one filesystem and is atomic.
-        let tmp = self.path.with_extension("tmp");
+        // Same directory, so the rename stays on one filesystem and is atomic. The temp
+        // name carries the pid so two processes can never share it.
+        let mut name = self.path.file_name().unwrap_or_default().to_os_string();
+        name.push(format!(".{}.tmp", std::process::id()));
+        let tmp = self.path.with_file_name(name);
         let write = || -> std::io::Result<()> {
             let mut f = fs::File::create(&tmp)?;
             f.write_all(text.as_bytes())?;
@@ -305,6 +370,39 @@ mod tests {
         let text = fs::read_to_string(&path).expect("read back");
         let parsed: SeenFile = serde_json::from_str(&text).expect("parse");
         assert_eq!(parsed.execution_ids, vec![3, 5, 9]);
+    }
+
+    #[test]
+    fn concurrent_records_of_one_id_accept_exactly_once() {
+        // Two verifiers sharing one seen file used to be able to interleave a load/record
+        // pair and both accept the same execution id. The lock around record() is what stops
+        // it; this test makes sure removing it fails here.
+        let dir = tmpdir("race");
+        let path = dir.join("ids.json");
+        let threads = 8;
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(threads));
+        let mut handles = Vec::new();
+        for _ in 0..threads {
+            let path = path.clone();
+            let barrier = barrier.clone();
+            handles.push(std::thread::spawn(move || {
+                let mut seen = SeenExecutions::load(&path).expect("load");
+                barrier.wait();
+                seen.record(1001).expect("record")
+            }));
+        }
+        let accepted = handles
+            .into_iter()
+            .map(|h| h.join().expect("thread"))
+            .filter(|ok| *ok)
+            .count();
+        assert_eq!(
+            accepted, 1,
+            "exactly one verifier may record an execution id"
+        );
+        let reloaded = SeenExecutions::load(&path).expect("reload");
+        assert_eq!(reloaded.len(), 1);
+        assert!(reloaded.contains(1001));
     }
 
     #[test]

@@ -10,8 +10,7 @@
 //! `keys_finish`; see `docs/CEREMONY.md`.
 
 use std::fs;
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use sha2::{Digest, Sha256};
 use zkagent_core::{Policy, Receipt};
@@ -44,15 +43,9 @@ fn read_table(path: &Path) -> Result<PowersOfTau, ServiceError> {
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ServiceError> {
-    // A unique sibling name: two contributors writing the same file must not share a temp
-    // path, and the bytes must be on disk before the rename publishes the name.
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(format!(".{}.tmp", std::process::id()));
-    let tmp: PathBuf = path.with_file_name(name);
-    let mut f = fs::File::create(&tmp).map_err(|e| ServiceError::io(&tmp, e))?;
-    f.write_all(bytes).map_err(|e| ServiceError::io(&tmp, e))?;
-    f.sync_all().map_err(|e| ServiceError::io(&tmp, e))?;
-    fs::rename(&tmp, path).map_err(|e| ServiceError::io(path, e))
+    // The temp+fsync+rename rule lives in one place; the ceremony files get the same
+    // atomic publish as every other artifact.
+    crate::ops::write_atomic(path, bytes)
 }
 
 fn write_table(path: &Path, table: &PowersOfTau) -> Result<(), ServiceError> {

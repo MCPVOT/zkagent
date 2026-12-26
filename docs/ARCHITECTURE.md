@@ -322,8 +322,11 @@ execution is not one.
    written set of accepted ids, and `zkagent verify --seen ids.json` refuses an
    id it has already accepted. It **fails closed** — a state file that exists but
    cannot be parsed is an error, never an empty set, because otherwise
-   "truncate the file" would be the replay attack. Limits, stated: the set only
-   grows (no pruning/expiry) and it assumes a single writer.
+   "truncate the file" would be the replay attack. `record` takes an exclusive
+   advisory lock on a sibling `<file>.lock` and re-reads the file under it, so two
+   verifiers sharing one seen file cannot both accept the same id; every artifact
+   write is temp + fsync + rename. Limits, stated: the set only grows (no
+   pruning/expiry).
 2. **No revocation.** An expired policy stops new receipts, but there is no
    "revoke now" path. Needs a revocation commitment the verifier checks. The
    implementable shape identified in `docs/research/09`: an epoch-rooted sparse

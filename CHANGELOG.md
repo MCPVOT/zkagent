@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.5.3+2026-12-26
+
+### Fixed
+
+- `SeenExecutions::record` — the replay gate — takes an exclusive advisory lock on a sibling
+  `<file>.lock` and re-reads the file under it, so two verifiers sharing one seen file can no
+  longer both accept the same execution id; the seen file's temp name carries the pid and is
+  fsynced before the rename.
+- `write_json` and every ceremony file are written atomically (temp + fsync + rename); the
+  ceremony module's private `write_atomic` duplicate is folded into the service helper.
+
+### Added
+
+- CI job **ignored tests in release**: `cargo test --release --all-features -- --ignored` —
+  the real-circuit ceremony parity test against `LibsnarkReduction` was `#[ignore]`d and so
+  ran nowhere in CI.
+- CI job **dependency advisories** (`rustsec/audit-check` against `Cargo.lock`).
+- Release matrix gains `zkagent-linux-aarch64` (`aarch64-unknown-linux-gnu`, cross-linked with
+  `gcc-aarch64-linux-gnu`) and `zkagent-macos-x86_64`; the `publish` job now runs only on
+  tags, so `workflow_dispatch` builds all five targets without inventing a release.
+
+### Changed
+
+- `docs/ARCHITECTURE.md`: the replay-state limits paragraph says the lock and atomic writes
+  instead of "assumes a single writer", which is no longer true.
+
 ## 0.5.2+2026-12-25
 
 ### Fixed

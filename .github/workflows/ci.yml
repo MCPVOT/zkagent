@@ -66,6 +66,36 @@ jobs:
           PY="$(command -v python || command -v python3)"
           "$PY" tools/crossverify/run.py
 
+  # The one ignored test drives the real 7,442-constraint circuit (~22 s in release) and pins
+  # the ceremony's key-derivation path byte-equal to LibsnarkReduction. `cargo test` skips it,
+  # so without this job the key-derivation path's only check would be a comment.
+  ignored:
+    name: ignored tests in release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install rust (pinned toolchain)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: run the ignored tests (release, one pinned core)
+        env:
+          RAYON_NUM_THREADS: "1"
+        run: cargo test --release --all-features -- --ignored
+
+  # A known-vulnerable dependency is a gate, not a monthly reading. Runs against Cargo.lock.
+  audit:
+    name: dependency advisories
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rustsec/audit-check@v2.0.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
   test:
     name: test on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}

@@ -20,9 +20,19 @@ jobs:
             target: x86_64-unknown-linux-gnu
             asset: zkagent-linux-x86_64
             bin: zkagent
+          # Servers (and most cheap droplets) are arm64; without this binary the plugin's
+          # installer exits "no pinned asset for linux/aarch64".
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            asset: zkagent-linux-aarch64
+            bin: zkagent
           - os: macos-latest
             target: aarch64-apple-darwin
             asset: zkagent-macos-aarch64
+            bin: zkagent
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            asset: zkagent-macos-x86_64
             bin: zkagent
           - os: windows-latest
             target: x86_64-pc-windows-msvc
@@ -34,7 +44,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
+      - name: cross linker for aarch64 linux
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
       - name: build
+        env:
+          # Unused for other targets; cargo reads it only when targeting aarch64 linux.
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: ${{ matrix.target == 'aarch64-unknown-linux-gnu' && 'aarch64-linux-gnu-gcc' || '' }}
         run: cargo build --release -p zkagent-cli --target ${{ matrix.target }}
       - name: stage
         shell: bash
@@ -52,6 +70,9 @@ jobs:
 
   publish:
     needs: build
+    # Only a tag publishes. `workflow_dispatch` runs the build matrix alone, so the five
+    # targets can be checked without inventing a release for a branch name.
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
