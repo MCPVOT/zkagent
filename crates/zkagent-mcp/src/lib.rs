@@ -34,7 +34,13 @@
 //! - `zkagent_setup` — run the trusted setup, write the key pair
 //! - `zkagent_authorize` — build and sign a policy
 //! - `zkagent_prove` — produce the proof for an execution
-//! - `zkagent_verify` — verify a proof and apply the replay gate
+//! - `zkagent_verify` — verify a proof (and an optional disclosure) and apply the replay gate
+//! - `zkagent_verify_session` — cross-check a session index against its receipts
+//! - `zkagent_disclose` — reveal one action's digest plus its Merkle path
+//! - `zkagent_publish` — content-address the four artifacts into a manifest + blocks
+//! - `zkagent_verify_bundle` — verify a manifest's artifacts fetched by CID, replay-gated
+//! - `zkagent_ceremony` — one trusted-setup ceremony step (`action`: init, contribute, verify,
+//!   init_keys, contribute_keys, finish)
 //! - `zkagent_status` — report what is present on disk
 //!
 //! Every tool is path-based: the harness decides where the workspace lives,
@@ -173,6 +179,10 @@ impl Server {
             "zkagent_prove" => self.tool_prove(&args),
             "zkagent_verify" => tool_verify(&args),
             "zkagent_verify_session" => tool_verify_session(&args),
+            "zkagent_disclose" => tool_disclose(&args),
+            "zkagent_publish" => tool_publish(&args),
+            "zkagent_verify_bundle" => tool_verify_bundle(&args),
+            "zkagent_ceremony" => tool_ceremony(&args),
             "zkagent_status" => tool_status(&args),
             other => Err(RpcError {
                 code: -32602,
@@ -337,7 +347,10 @@ fn tool_schemas() -> Vec<Value> {
             "name": "zkagent_verify",
             "description": "Verify a zkagent proof: the policy signature, the public-input binding, \
         the Groth16 proof and the freshness checks. With seen_path the verifier keeps a persistent set \
-        of accepted execution ids and refuses replays; an unreadable state file fails closed.",
+        of accepted execution ids and refuses replays; an unreadable state file fails closed. With \
+        disclosure_path the disclosure is checked as a second, narrower claim once the proof is \
+        accepted; a failed disclosure is accepted=false with reason_code disclosure_reject and \
+        proof_accepted=true.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -346,7 +359,8 @@ fn tool_schemas() -> Vec<Value> {
                     "receipt_path": { "type": "string", "description": "Public receipt file." },
                     "proof_path": { "type": "string", "description": "Proof artifact." },
                     "now": { "type": "integer", "description": "Verifier clock, unix seconds, for the future-dating check." },
-                    "seen_path": { "type": "string", "description": "Persistent set of accepted execution ids." }
+                    "seen_path": { "type": "string", "description": "Persistent set of accepted execution ids." },
+                    "disclosure_path": { "type": "string", "description": "Optional disclosure artifact to check against this receipt." }
                 },
                 "required": ["keys_dir", "policy_path", "receipt_path", "proof_path"]
             }
@@ -363,6 +377,81 @@ fn tool_schemas() -> Vec<Value> {
                     "index_path": { "type": "string", "description": "The session index file (session.json)." }
                 },
                 "required": ["index_path"]
+            }
+        }),
+        json!({
+            "name": "zkagent_disclose",
+            "description": "Reveal exactly one action: its trace digest plus the Merkle path that \
+        places it under the receipt's trace_root. The other actions stay private. The artifact \
+        proves membership, not the action's target or amount.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "actions_path": { "type": "string", "description": "Private action list (the witness)." },
+                    "index": { "type": "integer", "description": "Which action slot to reveal (0-based)." },
+                    "receipt_path": { "type": "string", "description": "Receipt whose trace_root the disclosure proves against." },
+                    "out_path": { "type": "string", "description": "Where to write the disclosure artifact." }
+                },
+                "required": ["actions_path", "index", "receipt_path", "out_path"]
+            }
+        }),
+        json!({
+            "name": "zkagent_publish",
+            "description": "Content-address the vk, policy, receipt and proof into a manifest plus one \
+        block per CID, written to blocks_dir. Nothing is uploaded: point blocks_dir at a directory an \
+        IPFS node serves.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "keys_dir": { "type": "string", "description": "Key directory produced by zkagent_setup." },
+                    "policy_path": { "type": "string", "description": "Signed policy file." },
+                    "receipt_path": { "type": "string", "description": "Public receipt file." },
+                    "proof_path": { "type": "string", "description": "Proof artifact." },
+                    "actions_path": { "type": "string", "description": "Private action list (measures the circuit shape; never published)." },
+                    "out_path": { "type": "string", "description": "Where to write the manifest." },
+                    "blocks_dir": { "type": "string", "description": "Directory to store the blocks in, one file per CID." },
+                    "created_at": { "type": "integer", "description": "Manifest timestamp, unix seconds. Defaults to now." }
+                },
+                "required": ["keys_dir", "policy_path", "receipt_path", "proof_path", "actions_path", "out_path", "blocks_dir"]
+            }
+        }),
+        json!({
+            "name": "zkagent_verify_bundle",
+            "description": "Verify a manifest's artifacts fetched by CID from blocks_dir (or a gateway \
+        source), re-hashing every block, then apply the same replay gate as zkagent_verify.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "manifest_path": { "type": "string", "description": "The manifest (attestation.json)." },
+                    "blocks_dir": { "type": "string", "description": "Directory holding the blocks." },
+                    "now": { "type": "integer", "description": "Verifier clock, unix seconds, for the future-dating check." },
+                    "seen_path": { "type": "string", "description": "Persistent set of accepted execution ids." }
+                },
+                "required": ["manifest_path", "blocks_dir"]
+            }
+        }),
+        json!({
+            "name": "zkagent_ceremony",
+            "description": "One trusted-setup ceremony step over files. action=init (start a powers-of-tau \
+        table + transcript, len >= 2, default 16384), contribute (add a fresh tau), verify (pairing \
+        consistency + transcript chain), init_keys (phase 2 component key from a finished table), \
+        contribute_keys (four fresh scalars), finish (write vk.bin and pk.bin into out_dir). No \
+        ceremony has been run yet; a single-party zkagent_setup is still the shipped setup.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "enum": ["init", "contribute", "verify", "init_keys", "contribute_keys", "finish"],
+                                "description": "Which ceremony step to run." },
+                    "table_path": { "type": "string", "description": "Powers-of-tau table file." },
+                    "transcript_path": { "type": "string", "description": "Transcript file (init/contribute/verify)." },
+                    "keys_path": { "type": "string", "description": "Phase-2 component key file (init_keys/contribute_keys/finish)." },
+                    "out_dir": { "type": "string", "description": "Directory for vk.bin and pk.bin (finish)." },
+                    "contributor": { "type": "string", "description": "Contributor name (contribute)." },
+                    "note": { "type": "string", "description": "Free-form note recorded with the entry (contribute)." },
+                    "len": { "type": "integer", "description": "Number of powers (init); phase 2 needs at least 16,383 for this circuit." },
+                    "now": { "type": "integer", "description": "Transcript timestamp, unix seconds (contribute). Defaults to now." }
+                },
+                "required": ["action"]
             }
         }),
         json!({
@@ -468,6 +557,38 @@ fn tool_verify(args: &Value) -> Result<Value, RpcError> {
         message: e.to_string(),
     })?;
 
+    let mut payload = verdict_fields(&outcome, seen_path.as_deref());
+
+    // The disclosure is a second, narrower claim: checked only when the proof itself was
+    // accepted, and it can still fail. A failed disclosure turns the combined answer into a
+    // rejection while keeping `proof_accepted: true` so the two claims are never confused.
+    if let Some(path) = opt_str(args, "disclosure_path") {
+        if payload["accepted"].as_bool() == Some(true) {
+            let claim: zkagent_service::Disclosure =
+                zkagent_service::read_json(Path::new(&path)).map_err(service_error)?;
+            match zkagent_service::check_disclosure(&claim, &receipt) {
+                Ok(()) => {
+                    payload["disclosure"] = json!({
+                        "accepted": true,
+                        "index": claim.index,
+                        "leaf_digest": claim.leaf_digest,
+                    });
+                }
+                Err(why) => {
+                    payload["accepted"] = Value::Bool(false);
+                    payload["proof_accepted"] = Value::Bool(true);
+                    payload["reason_code"] = Value::String("disclosure_reject".to_string());
+                    payload["reason"] = Value::String(why);
+                }
+            }
+        }
+    }
+
+    Ok(ok(payload))
+}
+
+/// The MCP shape of a verdict, shared by `zkagent_verify` and `zkagent_verify_bundle`.
+fn verdict_fields(outcome: &zkagent_service::VerifyOutcome, seen: Option<&Path>) -> Value {
     let (accepted, reason_code, reason) = match &outcome.verdict {
         zkagent_service::Verdict::Accept => (true, Value::Null, Value::Null),
         zkagent_service::Verdict::Reject(r) => (
@@ -476,14 +597,168 @@ fn tool_verify(args: &Value) -> Result<Value, RpcError> {
             Value::String(r.to_string()),
         ),
     };
-
-    Ok(ok(json!({
+    json!({
         "accepted": accepted,
         "reason_code": reason_code,
         "reason": reason,
         "recorded_execution_id": outcome.recorded,
-        "replay_state": seen_path.map(|p| p.display().to_string())
+        "replay_state": seen.map(|p| p.display().to_string())
+    })
+}
+
+fn tool_disclose(args: &Value) -> Result<Value, RpcError> {
+    let actions_path = PathBuf::from(req_str(args, "actions_path")?);
+    let index = req_usize(args, "index")?;
+    let receipt_path = PathBuf::from(req_str(args, "receipt_path")?);
+    let out_path = PathBuf::from(req_str(args, "out_path")?);
+
+    let receipt = zkagent_service::read_receipt(&receipt_path).map_err(service_error)?;
+    let actions = zkagent_service::read_actions(&actions_path).map_err(service_error)?;
+    let disclosure =
+        zkagent_service::disclose(&actions, index, &receipt).map_err(|why| RpcError {
+            code: -32000,
+            message: why,
+        })?;
+    zkagent_service::write_json(&out_path, &disclosure).map_err(service_error)?;
+
+    Ok(ok(json!({
+        "disclosed": true,
+        "index": disclosure.index,
+        "leaf_digest": disclosure.leaf_digest,
+        "root": disclosure.root,
+        "out": out_path.display().to_string(),
     })))
+}
+
+fn tool_publish(args: &Value) -> Result<Value, RpcError> {
+    let keys_dir = PathBuf::from(req_str(args, "keys_dir")?);
+    let policy_path = PathBuf::from(req_str(args, "policy_path")?);
+    let receipt_path = PathBuf::from(req_str(args, "receipt_path")?);
+    let proof_path = PathBuf::from(req_str(args, "proof_path")?);
+    let actions_path = PathBuf::from(req_str(args, "actions_path")?);
+    let out_path = PathBuf::from(req_str(args, "out_path")?);
+    let blocks_dir = PathBuf::from(req_str(args, "blocks_dir")?);
+
+    let actions = zkagent_service::read_actions(&actions_path).map_err(service_error)?;
+    let created_at = opt_u64(args, "created_at").unwrap_or_else(now_unix);
+    let published = zkagent_service::publish(
+        &keys_dir,
+        &policy_path,
+        &receipt_path,
+        &proof_path,
+        &actions,
+        created_at,
+    )
+    .map_err(service_error)?;
+
+    // File each block under its own CID. `put` recomputes the hash, so a block cannot be
+    // stored under a name it does not match.
+    let store = zkagent_service::DirSource::new(&blocks_dir);
+    for (cid, bytes) in &published.blocks {
+        let stored = store.put(bytes).map_err(|e| RpcError {
+            code: -32000,
+            message: e.to_string(),
+        })?;
+        if &stored != cid {
+            return Err(RpcError {
+                code: -32000,
+                message: format!("internal: block {stored} does not match the manifest's {cid}"),
+            });
+        }
+    }
+    zkagent_service::write_json(&out_path, &published.manifest).map_err(service_error)?;
+
+    Ok(ok(json!({
+        "manifest": out_path.display().to_string(),
+        "blocks": published.blocks.len(),
+        "blocks_dir": blocks_dir.display().to_string(),
+        "vk_cid": published.manifest.circuit.vk.cid,
+        "policy_cid": published.manifest.policy.cid,
+        "receipt_cid": published.manifest.receipt.cid,
+        "proof_cid": published.manifest.proof.cid,
+    })))
+}
+
+fn tool_verify_bundle(args: &Value) -> Result<Value, RpcError> {
+    let manifest_path = PathBuf::from(req_str(args, "manifest_path")?);
+    let blocks_dir = PathBuf::from(req_str(args, "blocks_dir")?);
+    let manifest: zkagent_service::AttestationManifest =
+        zkagent_service::read_json(&manifest_path).map_err(service_error)?;
+    let store = zkagent_service::DirSource::new(&blocks_dir);
+    let seen_path = opt_str(args, "seen_path").map(PathBuf::from);
+    let outcome = zkagent_service::verify_bundle(
+        &manifest,
+        &store,
+        opt_u64(args, "now"),
+        seen_path.as_deref(),
+    )
+    .map_err(service_error)?;
+    Ok(ok(verdict_fields(&outcome, seen_path.as_deref())))
+}
+
+fn tool_ceremony(args: &Value) -> Result<Value, RpcError> {
+    let action = req_str(args, "action")?;
+    let outcome = match action.as_str() {
+        "init" => {
+            let table = PathBuf::from(req_str(args, "table_path")?);
+            let transcript = PathBuf::from(req_str(args, "transcript_path")?);
+            let len = usize::try_from(opt_u64(args, "len").unwrap_or(16_384)).map_err(|_| {
+                RpcError::invalid_params("len is too large for this platform".to_string())
+            })?;
+            zkagent_service::ceremony_init(&table, &transcript, len)
+        }
+        "contribute" => {
+            let table = PathBuf::from(req_str(args, "table_path")?);
+            let transcript = PathBuf::from(req_str(args, "transcript_path")?);
+            let contributor = req_str(args, "contributor")?;
+            let note = opt_str(args, "note").unwrap_or_default();
+            let now = opt_u64(args, "now").unwrap_or_else(now_unix);
+            zkagent_service::ceremony_contribute(&table, &transcript, &contributor, &note, now)
+        }
+        "verify" => {
+            let table = PathBuf::from(req_str(args, "table_path")?);
+            let transcript = PathBuf::from(req_str(args, "transcript_path")?);
+            zkagent_service::ceremony_verify(&table, &transcript)
+        }
+        "init_keys" => {
+            let table = PathBuf::from(req_str(args, "table_path")?);
+            let keys = PathBuf::from(req_str(args, "keys_path")?);
+            zkagent_service::keys_init(&table, &keys)
+        }
+        "contribute_keys" => {
+            let keys = PathBuf::from(req_str(args, "keys_path")?);
+            zkagent_service::keys_contribute(&keys)
+        }
+        "finish" => {
+            let keys = PathBuf::from(req_str(args, "keys_path")?);
+            let out_dir = PathBuf::from(req_str(args, "out_dir")?);
+            zkagent_service::keys_finish(&keys, &out_dir)
+        }
+        other => {
+            return Err(RpcError::invalid_params(format!(
+                "unknown ceremony action: {other} (init, contribute, verify, init_keys, \
+                 contribute_keys, finish)"
+            )))
+        }
+    }
+    .map_err(service_error)?;
+
+    Ok(ok(json!({
+        "action": action,
+        "ok": outcome.ok,
+        "len": outcome.len,
+        "fingerprint": outcome.fingerprint,
+        "entries": outcome.entries,
+        "head": outcome.head,
+        "problems": outcome.problems,
+    })))
+}
+
+fn now_unix() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 fn tool_verify_session(args: &Value) -> Result<Value, RpcError> {
@@ -583,6 +858,12 @@ fn req_u64(args: &Value, name: &str) -> Result<u64, RpcError> {
     })
 }
 
+fn req_usize(args: &Value, name: &str) -> Result<usize, RpcError> {
+    let value = req_u64(args, name)?;
+    usize::try_from(value)
+        .map_err(|_| RpcError::invalid_params(format!("{name} is too large for this platform")))
+}
+
 fn opt_u64(args: &Value, name: &str) -> Option<u64> {
     args.get(name).and_then(Value::as_u64)
 }
@@ -637,6 +918,10 @@ mod tests {
                 "zkagent_prove",
                 "zkagent_verify",
                 "zkagent_verify_session",
+                "zkagent_disclose",
+                "zkagent_publish",
+                "zkagent_verify_bundle",
+                "zkagent_ceremony",
                 "zkagent_status"
             ]
         );
@@ -778,6 +1063,225 @@ mod tests {
         assert_eq!(
             verdict["result"]["structuredContent"]["accepted"],
             json!(true)
+        );
+    }
+
+    #[test]
+    fn ceremony_tool_steps_round_trip() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let table = dir.path().join("pot.bin");
+        let transcript = dir.path().join("transcript.json");
+        let server = Server::new();
+        let call = |arguments: Value| -> Value {
+            server
+                .handle(&json!({
+                    "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                    "params": { "name": "zkagent_ceremony", "arguments": arguments }
+                }))
+                .expect("answered")
+        };
+
+        let init = call(json!({
+            "action": "init",
+            "table_path": table.display().to_string(),
+            "transcript_path": transcript.display().to_string(),
+            "len": 8
+        }));
+        assert_eq!(
+            init["result"]["structuredContent"]["ok"],
+            json!(true),
+            "{init}"
+        );
+        assert_eq!(init["result"]["structuredContent"]["len"], json!(8));
+
+        let contributed = call(json!({
+            "action": "contribute",
+            "table_path": table.display().to_string(),
+            "transcript_path": transcript.display().to_string(),
+            "contributor": "alice",
+            "now": 10
+        }));
+        assert_eq!(
+            contributed["result"]["structuredContent"]["entries"],
+            json!(1),
+            "{contributed}"
+        );
+
+        let verified = call(json!({
+            "action": "verify",
+            "table_path": table.display().to_string(),
+            "transcript_path": transcript.display().to_string()
+        }));
+        assert_eq!(
+            verified["result"]["structuredContent"]["ok"],
+            json!(true),
+            "{verified}"
+        );
+
+        let unknown = call(json!({ "action": "nope" }));
+        assert_eq!(unknown["error"]["code"], json!(-32602));
+    }
+
+    /// disclose -> verify --disclosure -> publish -> verify_bundle, all through the tool
+    /// surface a harness uses, with the tampered-disclosure refusal in the middle.
+    #[test]
+    fn disclose_verify_publish_and_verify_bundle_through_tools() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let keys_dir = dir.path().join("keys");
+        let policy_path = dir.path().join("policy.json");
+        let receipt_path = dir.path().join("receipt.json");
+        let actions_path = dir.path().join("actions.json");
+        let proof_path = dir.path().join("proof.json");
+        let disclosure_path = dir.path().join("disclosure.json");
+        let tampered_path = dir.path().join("disclosure-tampered.json");
+        let manifest_path = dir.path().join("attestation.json");
+        let blocks_dir = dir.path().join("blocks");
+
+        fs::write(
+            &actions_path,
+            r#"[{"target":3,"amount":250,"trace_digest":11},{"target":7,"amount":150,"trace_digest":22}]"#,
+        )
+        .expect("write actions");
+        let actions = zkagent_service::read_actions(&actions_path).expect("read actions");
+        let root = zkagent_proofs::merkle::root_bytes_for_actions(&actions);
+        fs::write(
+            &receipt_path,
+            format!(
+                r#"{{"total_amount":400,"action_count":2,"completed_at":1500,"chain_id":1,"execution_id":1001,"trace_root":"{}"}}"#,
+                hex_encode(&root)
+            ),
+        )
+        .expect("write receipt");
+
+        let server = Server::new();
+        let tool = |name: &str, arguments: Value| -> Value {
+            server
+                .handle(&json!({
+                    "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                    "params": { "name": name, "arguments": arguments }
+                }))
+                .expect("every request with an id is answered")
+        };
+        let path = |p: &Path| p.display().to_string();
+
+        assert_eq!(
+            tool(
+                "zkagent_setup",
+                json!({ "keys_dir": path(&keys_dir), "seed": 7 })
+            )["result"]["isError"],
+            json!(false)
+        );
+        assert_eq!(
+            tool(
+                "zkagent_authorize",
+                json!({
+                    "policy_path": path(&policy_path),
+                    "max_amount": 1000, "max_per_action": 300, "expires_at": 2000,
+                    "chain_id": 1, "targets": [3, 7, 9], "seed": 7
+                })
+            )["result"]["isError"],
+            json!(false)
+        );
+        let proven = tool(
+            "zkagent_prove",
+            json!({
+                "keys_dir": path(&keys_dir), "policy_path": path(&policy_path),
+                "receipt_path": path(&receipt_path), "actions_path": path(&actions_path),
+                "proof_path": path(&proof_path)
+            }),
+        );
+        assert_eq!(proven["result"]["isError"], json!(false), "{proven}");
+
+        let disclosed = tool(
+            "zkagent_disclose",
+            json!({
+                "actions_path": path(&actions_path), "index": 1,
+                "receipt_path": path(&receipt_path), "out_path": path(&disclosure_path)
+            }),
+        );
+        assert_eq!(
+            disclosed["result"]["structuredContent"]["leaf_digest"],
+            json!(22),
+            "{disclosed}"
+        );
+
+        let verify_args = |disclosure: Option<&Path>| -> Value {
+            let mut a = json!({
+                "keys_dir": path(&keys_dir), "policy_path": path(&policy_path),
+                "receipt_path": path(&receipt_path), "proof_path": path(&proof_path),
+                "now": 1600
+            });
+            if let Some(d) = disclosure {
+                a["disclosure_path"] = json!(path(d));
+            }
+            a
+        };
+
+        let accepted = tool("zkagent_verify", verify_args(Some(&disclosure_path)));
+        assert_eq!(
+            accepted["result"]["structuredContent"]["accepted"],
+            json!(true),
+            "{accepted}"
+        );
+        assert_eq!(
+            accepted["result"]["structuredContent"]["disclosure"]["accepted"],
+            json!(true)
+        );
+
+        // Tamper with the revealed digest: the proof still accepts, the disclosure does not,
+        // and the combined answer is a rejection that says which claim failed.
+        let mut doc: Value =
+            serde_json::from_str(&fs::read_to_string(&disclosure_path).expect("read disclosure"))
+                .expect("parse disclosure");
+        doc["leaf_digest"] = json!(999);
+        fs::write(&tampered_path, serde_json::to_string(&doc).unwrap()).expect("write tampered");
+        let refused = tool("zkagent_verify", verify_args(Some(&tampered_path)));
+        assert_eq!(
+            refused["result"]["structuredContent"]["accepted"],
+            json!(false),
+            "{refused}"
+        );
+        assert_eq!(
+            refused["result"]["structuredContent"]["reason_code"],
+            json!("disclosure_reject")
+        );
+        assert_eq!(
+            refused["result"]["structuredContent"]["proof_accepted"],
+            json!(true)
+        );
+
+        let published = tool(
+            "zkagent_publish",
+            json!({
+                "keys_dir": path(&keys_dir), "policy_path": path(&policy_path),
+                "receipt_path": path(&receipt_path), "proof_path": path(&proof_path),
+                "actions_path": path(&actions_path), "out_path": path(&manifest_path),
+                "blocks_dir": path(&blocks_dir), "created_at": 1600
+            }),
+        );
+        assert_eq!(
+            published["result"]["structuredContent"]["blocks"],
+            json!(4),
+            "{published}"
+        );
+        assert!(manifest_path.exists());
+
+        let seen_path = dir.path().join("bundle-seen.json");
+        let bundle_args = json!({
+            "manifest_path": path(&manifest_path), "blocks_dir": path(&blocks_dir),
+            "now": 1600, "seen_path": path(&seen_path)
+        });
+        let bundle_ok = tool("zkagent_verify_bundle", bundle_args.clone());
+        assert_eq!(
+            bundle_ok["result"]["structuredContent"]["accepted"],
+            json!(true),
+            "{bundle_ok}"
+        );
+        let bundle_replay = tool("zkagent_verify_bundle", bundle_args);
+        assert_eq!(
+            bundle_replay["result"]["structuredContent"]["reason_code"],
+            json!("already_accepted"),
+            "{bundle_replay}"
         );
     }
 
