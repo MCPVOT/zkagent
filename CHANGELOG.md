@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.0+2026-12-26
+
+### Added
+
+- MCP tool surface reaches CLI parity: `zkagent_disclose`, `zkagent_publish`,
+  `zkagent_verify_bundle` and `zkagent_ceremony` (one step per call: `init`, `contribute`,
+  `verify`, `init_keys`, `contribute_keys`, `finish`), and `zkagent_verify` accepts an optional
+  `disclosure_path`. A failed disclosure is `accepted: false` with `reason_code:
+  "disclosure_reject"` and `proof_accepted: true`, so the two claims stay separate. Ten tools
+  total; the module docs and `docs/EMBEDDING.md` list them.
+- MCP tests: a ceremony round trip, and disclose → verify-with-disclosure → tampered
+  disclosure refused → publish → verify_bundle (with replay) through the tool surface.
+
+### Changed
+
+- `zkagent-mcp` takes `zkagent-proofs` as a dev-dependency (the action Merkle root in the
+  disclosure test).
+
 ## 0.5.3+2026-12-26
 
 ### Fixed

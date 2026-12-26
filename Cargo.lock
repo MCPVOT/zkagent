@@ -1819,7 +1819,7 @@ dependencies = [
 
 [[package]]
 name = "zkagent-cli"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "clap",
  "hex",
@@ -1830,7 +1830,7 @@ dependencies = [
 
 [[package]]
 name = "zkagent-core"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.2.17",
@@ -1842,7 +1842,7 @@ dependencies = [
 
 [[package]]
 name = "zkagent-ipfs"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "cid",
  "serde",
@@ -1855,17 +1855,18 @@ dependencies = [
 
 [[package]]
 name = "zkagent-mcp"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "zkagent-proofs",
  "zkagent-service",
 ]
 
 [[package]]
 name = "zkagent-proofs"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "ark-bn254",
  "ark-ec",
@@ -1889,7 +1890,7 @@ dependencies = [
 
 [[package]]
 name = "zkagent-service"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "hex",
  "serde",
@@ -1906,7 +1907,7 @@ dependencies = [
 
 [[package]]
 name = "zkagent-verifier"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "ark-bn254",
  "ark-ec",
@@ -1925,7 +1926,7 @@ dependencies = [
 
 [[package]]
 name = "zkagent-wire"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "ark-bn254",
  "ark-ec",

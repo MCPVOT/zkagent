@@ -151,9 +151,12 @@ The `zkagent-mcp` binary speaks JSON-RPC 2.0 over stdio:
 zkagent-mcp
 ```
 
-Tools: `zkagent_setup`, `zkagent_authorize`, `zkagent_prove`, `zkagent_verify`,
-`zkagent_status`. Every tool is path-based, so the harness chooses where the
-workspace lives.
+Tools: `zkagent_setup`, `zkagent_authorize`, `zkagent_prove`, `zkagent_verify`
+(optional `disclosure_path`), `zkagent_verify_session`, `zkagent_disclose`,
+`zkagent_publish`, `zkagent_verify_bundle`, `zkagent_ceremony` (one ceremony
+step per call: `init`, `contribute`, `verify`, `init_keys`, `contribute_keys`,
+`finish`) and `zkagent_status`. Every tool is path-based, so the harness chooses
+where the workspace lives.
 
 Point a harness at it (the shape varies by harness):
 
