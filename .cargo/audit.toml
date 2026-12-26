@@ -1,0 +1,16 @@
+# cargo-audit configuration, read by CI's `dependency advisories` job.
+#
+# An entry here is a reviewed decision with a reason, not a blanket mute: every ignore
+# must name the advisory and say why it cannot be reached, and must name what removes
+# the ignore.
+
+[advisories]
+ignore = [
+    # RUSTSEC-2025-0055 — tracing-subscriber 0.2.25 ANSI escape injection in log output.
+    # Reached only because ark-relations' `std` feature hard-depends on tracing-subscriber
+    # 0.2 (no fixed 0.2.x release exists; the fix landed in 0.3.20). Nothing in zkagent
+    # initialises a tracing subscriber or logs user input through it — the CLI prints its
+    # own JSON to stdout and prints nothing else — so the injection path is unreachable.
+    # Removed when ark-groth16/ark-relations move to 0.6 (which drops the 0.2 dependency).
+    "RUSTSEC-2025-0055",
+]

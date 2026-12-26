@@ -69,7 +69,7 @@ code targets the old shape, so an engineer following docs writes code that does
 not compile against 0.6.
 
 Decision: **pin arkworks 0.5.x** (`ark-groth16 0.5.0`, `ark-relations 0.5.1`,
-`ark-r1cs-std 0.5.0`, `ark-bn254 0.5.0`, `ark-crypto-primitives 0.5.0`). It is
+`ark-r1cs-std 0.5.0`, `ark-bn254 0.5.0`, `ark-crypto-primitives 0.5.1`). It is
 the mature line with the classic R1CS API, `CmpGadget`, `UInt`, and a
 `r1cs` feature on groth16. This is a *deliberate downgrade* from latest, and it
 is recorded here so a future session does not "helpfully" bump it.

@@ -90,6 +90,11 @@ jobs:
   audit:
     name: dependency advisories
     runs-on: ubuntu-latest
+    # rustsec/audit-check publishes a check run on the commit; without this the action still
+    # runs but logs "Unable to publish audit check!" after a pass/fail.
+    permissions:
+      contents: read
+      checks: write
     steps:
       - uses: actions/checkout@v4
       - uses: rustsec/audit-check@v2.0.0
