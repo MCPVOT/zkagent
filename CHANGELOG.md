@@ -6,6 +6,9 @@
 
 - `zkagent verify-session` — cross-check a session index against its receipts (service + CLI +
   `zkagent_verify_session` MCP tool).
+- `qap_evaluations` batch-multiplies R1CS rows with ≥8 terms (G1 and G2) instead of one
+  scalar multiplication per entry: `ceremony init-keys` measured 11.0 s on 2 pinned cores
+  (was 19.1 s before), with the parity test still byte-equal to `LibsnarkReduction`.
 - Trusted-setup ceremony toolkit: `PowersOfTau`, `Transcript`, `qap_evaluations`,
   `finalize_keys`, `KeyComponents`, `setup_with_tau`, the `zkagent ceremony` CLI and the
   snarkjs fixture.

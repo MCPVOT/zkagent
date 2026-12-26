@@ -645,11 +645,21 @@ where
     let mut v2: Vec<G2Projective> = vec![G2Projective::zero(); n_vars];
     let mut w: Vec<G1Projective> = vec![G1Projective::zero(); n_vars];
 
+    // Rows with many terms get a windowed batch multiplication (one table, n products);
+    // short rows are cheaper with plain multiplications. Same sums either way.
     let accumulate_g1 = |acc: &mut Vec<G1Projective>, rows: &[Vec<(CircuitField, usize)>]| {
         for (k, row) in rows.iter().enumerate() {
-            let point = G1Projective::from(lag_g1[k]);
-            for (coeff, var) in row {
-                acc[*var] += point * *coeff;
+            let base = G1Projective::from(lag_g1[k]);
+            if row.len() < 8 {
+                for (coeff, var) in row {
+                    acc[*var] += base * *coeff;
+                }
+            } else {
+                let scalars: Vec<CircuitField> = row.iter().map(|(c, _)| *c).collect();
+                let table = ark_ec::scalar_mul::BatchMulPreprocessing::new(base, row.len());
+                for ((_, var), p) in row.iter().zip(table.batch_mul(&scalars)) {
+                    acc[*var] += p;
+                }
             }
         }
     };
@@ -663,9 +673,17 @@ where
         u[i] += G1Projective::from(lag_g1[matrices.num_constraints + i]);
     }
     for (k, row) in matrices.b.iter().enumerate() {
-        let point = G2Projective::from(lag_g2[k]);
-        for (coeff, var) in row {
-            v2[*var] += point * *coeff;
+        let base = G2Projective::from(lag_g2[k]);
+        if row.len() < 8 {
+            for (coeff, var) in row {
+                v2[*var] += base * *coeff;
+            }
+        } else {
+            let scalars: Vec<CircuitField> = row.iter().map(|(c, _)| *c).collect();
+            let table = ark_ec::scalar_mul::BatchMulPreprocessing::new(base, row.len());
+            for ((_, var), p) in row.iter().zip(table.batch_mul(&scalars)) {
+                v2[*var] += p;
+            }
         }
     }
 
