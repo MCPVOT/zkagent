@@ -73,3 +73,6 @@ Those two catch interface drift that unit tests cannot.
 `.mailmap` merges git identities so one person is one author. `.git-blame-ignore-revs` keeps a
 formatting commit from owning every line. If you add a mechanical reformat, add its commit hash to
 that file in the same PR.
+
+## EVO-X2 host safety (2026-12-25)
+Never use max CPU or RAM. Run every heavy build/test/compile/media command through `evox2-build-run ...` (CPUQuota=50%, MemoryHigh=6G, MemoryMax=8G, CARGO_BUILD_JOBS=1, RUST_TEST_THREADS=1); one heavy job at a time, never beside browser/Chromium automation or local LLM; check `sensors | grep Tctl` first. If the 2 s / 87 C thermal guard pauses or kills anything, stop and report — never raise quotas/threads or retry uncapped without Aldo. Full rules: repo AGENTS.md and skill evox2-build-thermal-firebreak.
