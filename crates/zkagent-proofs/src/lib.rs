@@ -6,6 +6,7 @@
 //! The verifier lives in `zkagent-verifier` so that a checking-only deployment
 //! does not need to link the prover.
 
+#![deny(missing_docs)]
 #![deny(unsafe_code)]
 
 pub mod ceremony;

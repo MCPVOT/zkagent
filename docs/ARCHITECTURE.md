@@ -253,7 +253,7 @@ A verification ends in a `Verdict`: `Accept`, or `Reject(RejectReason)` where
 
 `reason_code` is `RejectReason::code()` and is the contract a harness branches
 on: `format_mismatch`, `public_input_mismatch`, `unauthorised_policy`,
-`chain_mismatch`, `expired`, `missing_execution_id`, `already_accepted`,
+`chain_mismatch`, `expired`, `future_receipt`, `missing_execution_id`, `already_accepted`,
 `invalid_proof`, `malformed_proof`. The prose `reason` sits beside it for a
 person. `Display` may be reworded; a code may not be renamed without a breaking
 change, and `crates/zkagent-verifier/tests/reject_codes.rs` pins every one.

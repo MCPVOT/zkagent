@@ -62,6 +62,8 @@ pub enum RejectReason {
     ChainMismatch,
     /// The policy was expired when the execution completed.
     Expired,
+    /// The receipt's completion time is after the verifier's clock.
+    FutureReceipt,
     /// The receipt carries no execution id, so replay cannot be detected.
     MissingExecutionId,
     /// This execution id was already accepted before.
@@ -88,6 +90,9 @@ impl std::fmt::Display for RejectReason {
             Self::UnauthorisedPolicy => write!(f, "policy signature is not valid for this policy"),
             Self::ChainMismatch => write!(f, "receipt chain does not match the policy chain"),
             Self::Expired => write!(f, "policy was expired at the receipt's completion time"),
+            Self::FutureReceipt => {
+                write!(f, "receipt completed_at is after the verifier's clock")
+            }
             Self::MissingExecutionId => write!(
                 f,
                 "receipt has no execution id (0), so replay cannot be detected"
@@ -115,6 +120,7 @@ impl RejectReason {
             Self::UnauthorisedPolicy => "unauthorised_policy",
             Self::ChainMismatch => "chain_mismatch",
             Self::Expired => "expired",
+            Self::FutureReceipt => "future_receipt",
             Self::MissingExecutionId => "missing_execution_id",
             Self::AlreadyAccepted(_) => "already_accepted",
             Self::InvalidProof => "invalid_proof",
@@ -181,10 +187,9 @@ pub fn verify(
     if let Some(now) = now {
         if receipt.completed_at > now {
             // A receipt dated in the future cannot be trusted; treat it as a
-            // rejection rather than silently accepting a skewed clock.
-            return Verdict::Reject(RejectReason::MalformedProof(
-                "receipt completed_at is in the future".to_string(),
-            ));
+            // rejection rather than silently accepting a skewed clock. It is not a malformed
+            // proof: the artifact parses fine, the clock disagrees with it.
+            return Verdict::Reject(RejectReason::FutureReceipt);
         }
     }
 
@@ -432,7 +437,7 @@ mod tests {
                 &f.sig,
                 Some(1_000)
             ),
-            Verdict::Reject(_)
+            Verdict::Reject(RejectReason::FutureReceipt)
         ));
     }
 

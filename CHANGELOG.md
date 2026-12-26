@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.5.2+2026-12-25
+
+### Fixed
+
+- `ceremony init` refuses to overwrite an existing table or transcript instead of destroying a
+  ceremony in progress.
+- `verify-session` totals use checked addition: a receipt pair whose sum overflows `u64` is now a
+  reject (`overflows the session total`) rather than a saturating sum that can match a stored
+  `total: 18446744073709551615`.
+- A receipt dated after the verifier's clock is `reason_code: "future_receipt"` instead of being
+  reported as `malformed_proof`.
+- `zkagent-service` no longer panics on the ceremony dummy policy and no longer swallows a
+  fingerprint error into `ok: true`.
+- `write_atomic` uses a per-process temp name and fsyncs before the rename, so two contributors
+  writing the same file cannot share a temp path.
+
+### Changed
+
+- `zkagent-proofs` denies `missing_docs`.
+- `zkagent ceremony init --len` defaults to 16,384 powers (a table phase 2 can use), was 8,192;
+  its help text now says both phases are commands instead of "phase 2 not built yet".
+- Removed unused dependencies: `ark-bn254`, `ark-ec`, `ark-ff`, `ark-serialize`, `ark-std` from
+  `zkagent-core` (it uses no arkworks crate) and `clap` from `zkagent-verifier`; crate manifests
+  inherit `repository.workspace`.
+
 ## 0.5.1+2026-12-24
 
 ### Performance
