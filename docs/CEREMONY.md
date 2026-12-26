@@ -1,11 +1,11 @@
-# Ceremony — the multi-party trusted setup, planned and stated
+# Ceremony — the multi-party trusted setup, built and stated
 
 Groth16 needs a circuit-specific setup, and whoever keeps the toxic waste
 (α, β, γ, δ, τ) can forge proofs. Today `zkagent setup` is **single-party**
 (`docs/ARCHITECTURE.md` §6 says so, the binary prints it, the README says it).
 This document is the protocol for replacing that with a ceremony, what gets
-published, and what each checkpoint proves. It is a plan with the first pieces
-in place — not a claim that a ceremony has been run.
+published, and what each checkpoint proves. Both phases are now `zkagent
+ceremony` commands — not a claim that a ceremony has been run.
 
 ## What has to be removed
 
@@ -71,16 +71,21 @@ A host that pins `vk_sha256` sees a re-generated or substituted key pair in one
 comparison; the "single-party" line is the honest label until the ceremony
 below is run and the flag becomes `ceremony:<id>`.
 
-## Steps (proposed; not yet automated)
+## Steps (automated by `zkagent ceremony`)
 
 1. Publish the circuit fingerprint and the degree (7,442 constraints, 8,192).
-2. Phase 1: adopt a public BN254 powers-of-tau (with its transcript) or run one.
-3. Phase 2: at least 3 independent contributors, each on their own machine,
-   each publishing a transcript entry and a signed attestation.
-4. Verification: `snarkjs zkey verify` on the final `.zkey` (the independent
-   implementation already used by `docs/CROSSVERIFY.md`).
-5. Finalize: write `vk.bin` / `pk.bin`, publish `vk_sha256` in the release
-   notes, and have `zkagent verify` print the pinned hash.
+2. Phase 1: adopt a public BN254 powers-of-tau (with its transcript) or run one —
+   `ceremony init --len 16384`, then `ceremony contribute` per party,
+   `ceremony verify` after every step.
+3. Phase 2: at least 3 independent contributors, each on their own machine —
+   `ceremony init-keys`, `ceremony contribute-keys` per party, `ceremony finish`
+   per contribution round.
+4. Verification: `snarkjs zkey verify` needs the circuit mirrored in circom,
+   which it is not; the independent check that does run is
+   `tools/crossverify/ceremony_fixture.py`, which has `snarkjs groth16 verify`
+   accept the ceremony's own proof bytes.
+5. Finalize: `ceremony finish` writes `vk.bin` / `pk.bin`; publish `vk_sha256`
+   in the release notes and have `zkagent verify` print the pinned hash.
 
 ## Independent check
 
@@ -93,14 +98,17 @@ Groth16, not just self-consistent.
 ## Honest status
 
 - **In place now (phase 2 CLI):** `zkagent ceremony init-keys --table pot.bin --keys comp.bin`
-  (QAP evaluations + one random α/β/γ/δ from OS entropy, ~19 s),
+  (QAP evaluations + one random α/β/γ/δ from OS entropy, ~11 s on 2 pinned cores; a second
+  run on the same table loads the cached QAP evaluations from `<keys>.qap`, keyed by the
+  table's fingerprint),
   `ceremony contribute-keys --keys comp.bin` (four fresh scalars), and
   `ceremony finish --keys comp.bin --out keys/` (writes `vk.bin` 776 B and `pk.bin`
   1,449,328 B — the sizes the single-party setup produces). Smoke-tested end to end.
 
-- **Not implemented** as a command: no `zkagent ceremony contribute` exists.
-  A native arkworks phase-2 contribution is the open piece; snarkjs can do the
-  whole ceremony only if the circuit is mirrored in circom, which it is not.
+- **Not yet done:** a ceremony with independent participants has not been run.
+  `snarkjs zkey verify` cannot run because the circuit is not mirrored in circom; the
+  independent check is `snarkjs groth16 verify` in
+  `tools/crossverify/ceremony_fixture.py` (see above).
 - **In place now:** `vk_sha256` / `pk_sha256` on setup output, so a deployment
   can pin the key pair and detect substitution.
 - **In place now:** `zkagent_proofs::PowersOfTau` — phase 1 as a table of `τ^i` in G1 and G2:
@@ -138,8 +146,8 @@ Groth16, not just self-consistent.
   queries) so `contribute(a, b, c, d)` is pure scalar multiplication (`b/c`, `a/c`, `1/c`;
   `b/d`, `a/d`, `1/d`; `h·1/d`) and `to_proving_key()` sums the triples. Tested: initialize
   with (3,5,11,13), contribute (2,7,17,19), and the result equals a direct setup at
-  (6,35,187,247) field by field. Still missing: the CLI `finalize/contribute` steps and the
-  `snarkjs zkey verify` fixture.
+  (6,35,187,247) field by field. The CLI is `ceremony init-keys | contribute-keys |
+  finish`, and the independent check is `tools/crossverify/ceremony_fixture.py`.
 - **In place now:** `zkagent_proofs::setup_with_tau(circuit, SetupScalars { tau, alpha,
   beta, gamma, delta }, g1, g2)` — the first piece of the plan. Four tests pin it:
   `the_reproduced_setup_matches_ark_groth16_at_the_same_tau` builds the same key with
@@ -153,6 +161,9 @@ Groth16, not just self-consistent.
 
 ## Scoping the native phase-2 path (read against `ark-groth16` 0.5.0)
 
+The design note this implementation was built from; kept because the crate constraints it
+describes are still true.
+
 The internals the ceremony would build on, as they actually are:
 
 - `Groth16::generate_parameters_with_qap(circuit, alpha, beta, gamma, delta, g1_generator,
@@ -165,7 +176,8 @@ The internals the ceremony would build on, as they actually are:
   `b_g2_query`, `h_query`, `l_query`) are all `pub`, and `VerifyingKey`'s are too — so a
   contributed key can be assembled and serialized without touching the crate.
 
-So a native phase 2 is three separable pieces:
+So a native phase 2 is three separable pieces — all three are now in place (`setup_with_tau`,
+`PowersOfTau`, `KeyComponents` / `finalize_keys`):
 
 1. **Vendor the generator body** (~70 lines) into `zkagent-proofs` with `t: E::ScalarField`
    as a parameter instead of a sampled value. No circuit change, no API change for callers.
@@ -180,5 +192,7 @@ Testing that first, before any of it counts: freeze one `snarkjs` phase-2 fixtur
 its final `.zkey` with the Rust code, and assert `snarkjs zkey verify` agrees. That is the
 same independent-implementation trick `docs/CROSSVERIFY.md` used for proofs.
 
-Estimate: **2–3 focused days** for the three pieces plus the fixture test; the risk sits in
-the contribution arithmetic, not in the plumbing.
+Estimate, before it was built: **2–3 focused days** for the three pieces plus the fixture
+test; the risk sits in the contribution arithmetic, not in the plumbing. What was built
+instead of a `.zkey` round-trip is the `ceremony_fixture.py` check above (`snarkjs groth16
+verify` on our proof bytes), because `zkey verify` needs the circom mirror.

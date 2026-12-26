@@ -56,8 +56,11 @@ disallowed target, expired, tampered receipt, wrong key, wrong verifying key).
 See `docs/ARCHITECTURE.md` for the design, the threat model, and what is
 deliberately *not* claimed.
 
-Not yet: an on-chain verifier, a multi-party trusted setup, agent-framework
-integration.
+Not yet: an on-chain verifier, a multi-party ceremony that has actually been
+run (the phase-1 + phase-2 toolkit is shipped as `zkagent ceremony` and
+smoke-tested), and an audited release. Agent-harness integration is the MCP
+server (`crates/zkagent-mcp`) and the Hermes plugin
+([MCPVOT/hermes-zkagent](https://github.com/MCPVOT/hermes-zkagent)).
 
 ## Use it
 
@@ -69,7 +72,7 @@ integration.
 
 Measured on this tree, not promised (method in [`docs/MEASUREMENTS.md`](docs/MEASUREMENTS.md)):
 **7,442 constraints**, 16 public inputs, `prove` ~437 ms median for one 8-slot batch,
-`verify` ~11 ms stateless, receipt 199 B, proof 128 B compressed. **156 tests** across eight
+`verify` ~11 ms stateless, receipt 199 B, proof 128 B compressed. **185 tests** across eight
 crates, including the six negative controls that must refuse.
 
 ## Quick start
@@ -225,6 +228,35 @@ zkagent verify-bundle --manifest attestation.json --blocks blocks/ --now 1600
 # ACCEPT
 ```
 
+## Running a ceremony
+
+`zkagent setup` is single-party. The multi-party replacement has two phases and
+both are commands; `docs/CEREMONY.md` is the protocol and says what each
+checkpoint proves.
+
+```bash
+# phase 1 — powers of tau (BN254). 16,384 powers: phase 2 needs 2n − 1.
+zkagent ceremony init --table pot.bin --transcript transcript.json
+zkagent ceremony contribute --table pot.bin --transcript transcript.json --contributor alice
+zkagent ceremony verify --table pot.bin --transcript transcript.json
+
+# phase 2 — circuit specific, one process per contributor
+zkagent ceremony init-keys --table pot.bin --keys comp.bin
+zkagent ceremony contribute-keys --keys comp.bin
+zkagent ceremony finish --keys comp.bin --out keys/
+# writes keys/vk.bin (776 B) and keys/pk.bin — the pair `zkagent verify` reads
+```
+
+`init` refuses to overwrite an existing table or transcript, `init-keys` refuses
+to overwrite an existing key, and a contribution whose pairing check fails writes
+nothing. Every scalar comes from OS entropy and is never stored.
+
+No ceremony has been run yet: the toolkit is built and
+`tools/crossverify/ceremony_fixture.py` drives it end to end with `snarkjs
+groth16 verify` accepting the same bytes. Until a ceremony is run and its
+`vk_sha256` pinned, `zkagent setup --json` keeps the honest label
+`"setup": "single-party (not a ceremony)"`.
+
 ## Sessions longer than one receipt
 
 The circuit has eight action slots, so a longer session chains several receipts. A host
@@ -256,9 +288,9 @@ is how a format mismatch becomes a mystery:
 
 ```bash
 zkagent version
-# zkagent 0.2.0 (artifact format 3) commit 0a945f1
+# zkagent 0.5.2 (artifact format 3) commit 218e90e
 zkagent --json version
-# {"name":"zkagent","version":"0.2.0","format":3,"commit":"0a945f1","dirty":false}
+# {"name":"zkagent","version":"0.5.2","format":3,"commit":"218e90e","dirty":false}
 ```
 
 | field | what it answers |
