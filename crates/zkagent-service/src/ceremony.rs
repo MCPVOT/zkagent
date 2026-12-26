@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use zkagent_core::{Policy, Receipt};
 use zkagent_proofs::ceremony::{random_tau, KeyComponents};
 use zkagent_proofs::prover::Keys;
-use zkagent_proofs::{build_circuit, qap_evaluations, PowersOfTau, Transcript};
+use zkagent_proofs::{build_circuit, qap_evaluations, PowersOfTau, QapEvaluations, Transcript};
 
 use crate::error::ServiceError;
 
@@ -198,7 +198,29 @@ pub fn keys_init(table_path: &Path, keys_path: &Path) -> Result<CeremonyOutcome,
             "the table does not verify: refusing to build keys from it".to_string(),
         ));
     }
-    let q = qap_evaluations(ceremony_circuit(), &table).map_err(ServiceError::Verification)?;
+    // The QAP depends only on the circuit and the table's secret; cache it keyed by the
+    // table's fingerprint so a second init-keys on the same table is a load, and a different
+    // table can never reuse a stale evaluation.
+    let fingerprint = table.fingerprint().map_err(ServiceError::Verification)?;
+    let cache = keys_path.with_extension("qap");
+    let cached = fs::read(&cache).ok().and_then(|b| {
+        if b.len() > 64 && std::str::from_utf8(&b[..64]).ok() == Some(fingerprint.as_str()) {
+            QapEvaluations::from_bytes(&b[64..]).ok()
+        } else {
+            None
+        }
+    });
+    let q = match cached {
+        Some(q) => q,
+        None => {
+            let q =
+                qap_evaluations(ceremony_circuit(), &table).map_err(ServiceError::Verification)?;
+            let mut out = fingerprint.as_bytes().to_vec();
+            out.extend_from_slice(&q.to_bytes().map_err(ServiceError::Verification)?);
+            write_atomic(&cache, &out)?;
+            q
+        }
+    };
     let (a, b, c, d) = {
         let f = || random_tau().map_err(ServiceError::Verification);
         (f()?, f()?, f()?, f()?)
