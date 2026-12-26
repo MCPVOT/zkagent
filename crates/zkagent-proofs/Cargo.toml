@@ -10,18 +10,18 @@ repository = "https://github.com/MCPVOT/zkagent"
 [dependencies]
 zkagent-core = { path = "../zkagent-core" }
 zkagent-wire = { path = "../zkagent-wire" }
-ark-bn254 = { version = "0.5.1", default-features = false, features = ["curve", "std"] }
-ark-ec = { version = "0.5.1", default-features = false, features = ["std"] }
-ark-ff = { version = "0.5.1", default-features = false, features = ["std"] }
-ark-groth16 = { version = "0.5.1", default-features = false, features = ["std", "r1cs", "parallel"] }
-ark-poly = { version = "0.5.1", default-features = false, features = ["std"] }
-ark-relations = { version = "0.5.1", default-features = false, features = ["std"] }
-ark-r1cs-std = { version = "0.5.1", default-features = false, features = ["std"] }
-ark-serialize = { version = "0.5.1", default-features = false, features = ["derive", "std"] }
-ark-snark = { version = "0.5.1", default-features = false }
+ark-bn254 = { version = "0.5.0", default-features = false, features = ["curve", "std"] }
+ark-ec = { version = "0.5.0", default-features = false, features = ["std"] }
+ark-ff = { version = "0.5.0", default-features = false, features = ["std"] }
+ark-groth16 = { version = "0.5.0", default-features = false, features = ["std", "r1cs", "parallel"] }
+ark-poly = { version = "0.5.0", default-features = false, features = ["std"] }
+ark-relations = { version = "0.5.0", default-features = false, features = ["std"] }
+ark-r1cs-std = { version = "0.5.0", default-features = false, features = ["std"] }
+ark-serialize = { version = "0.5.0", default-features = false, features = ["derive", "std"] }
+ark-snark = { version = "0.5.0", default-features = false }
 # `getrandom` turns on `rand/std`, which is what exposes `rand::rngs::OsRng`. Proving needs it:
 # Groth16 blinding must be drawn from OS entropy on every proof, never a fixed seed.
-ark-std = { version = "0.5.1", default-features = false, features = ["std", "getrandom"] }
+ark-std = { version = "0.5.0", default-features = false, features = ["std", "getrandom"] }
 # Used to decompress the proving key's point vectors in parallel. Decompressing
 # a BN254 point costs a field square root and arkworks' `Vec<Affine>` reader does
 # them one at a time; that loop was 80% of `prove` (see `src/keyfile.rs`).
@@ -33,4 +33,4 @@ sha2 = "0.10"
 thiserror = "2"
 
 [dev-dependencies]
-ark-std = { version = "0.5.1", default-features = false, features = ["std"] }
+ark-std = { version = "0.5.0", default-features = false, features = ["std"] }
