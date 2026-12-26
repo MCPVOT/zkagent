@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 description = "Content addressing for zkagent attestation artifacts (CIDv1 + block sources)"
 license.workspace = true
-repository = "https://github.com/MCPVOT/zkagent"
+repository.workspace = true
 keywords = ["ipfs", "cid", "content-addressing", "zero-knowledge", "attestation"]
 categories = ["cryptography", "filesystem"]
 

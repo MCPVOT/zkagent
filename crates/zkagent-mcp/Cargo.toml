@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 description = "MCP server shell for zkagent: expose zero-knowledge agent attestation to any agent harness"
 license.workspace = true
-repository = "https://github.com/MCPVOT/zkagent"
+repository.workspace = true
 readme = "../../README.md"
 keywords = ["zero-knowledge", "attestation", "mcp", "agent", "harness"]
 categories = ["cryptography", "api-bindings"]
@@ -15,7 +15,7 @@ name = "zkagent-mcp"
 path = "src/main.rs"
 
 [dependencies]
-zkagent-service = { path = "../zkagent-service", version = "0.5.1" }
+zkagent-service = { path = "../zkagent-service", version = "0.5.2" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

@@ -6,10 +6,11 @@
 //! driver cannot diverge on what a contribution means. The cryptography lives in
 //! `zkagent-proofs::ceremony`; nothing here decides a verdict of its own.
 //!
-//! Phase 2 (folding the table into `pk.bin` / `vk.bin`) is not implemented yet; see
-//! `docs/CEREMONY.md`.
+//! Phase 2 (folding the table into `pk.bin` / `vk.bin`) is `keys_init`, `keys_contribute` and
+//! `keys_finish`; see `docs/CEREMONY.md`.
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
@@ -43,8 +44,14 @@ fn read_table(path: &Path) -> Result<PowersOfTau, ServiceError> {
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ServiceError> {
-    let tmp: PathBuf = path.with_extension("tmp");
-    fs::write(&tmp, bytes).map_err(|e| ServiceError::io(&tmp, e))?;
+    // A unique sibling name: two contributors writing the same file must not share a temp
+    // path, and the bytes must be on disk before the rename publishes the name.
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{}.tmp", std::process::id()));
+    let tmp: PathBuf = path.with_file_name(name);
+    let mut f = fs::File::create(&tmp).map_err(|e| ServiceError::io(&tmp, e))?;
+    f.write_all(bytes).map_err(|e| ServiceError::io(&tmp, e))?;
+    f.sync_all().map_err(|e| ServiceError::io(&tmp, e))?;
     fs::rename(&tmp, path).map_err(|e| ServiceError::io(path, e))
 }
 
@@ -72,21 +79,25 @@ fn outcome_for(
     table: &PowersOfTau,
     transcript: &Transcript,
     problems: Vec<String>,
-) -> CeremonyOutcome {
-    CeremonyOutcome {
+) -> Result<CeremonyOutcome, ServiceError> {
+    Ok(CeremonyOutcome {
         ok: problems.is_empty(),
         len: table.len(),
-        fingerprint: table.fingerprint().unwrap_or_default(),
+        fingerprint: table.fingerprint().map_err(ServiceError::Verification)?,
         entries: transcript.entries.len(),
         head: transcript.head(),
         problems,
-    }
+    })
 }
 
 /// Start a table of `len` powers and an empty transcript.
 ///
-/// `len` must be at least the circuit's evaluation domain (8,192 for the 7,442-constraint
-/// circuit); a shorter table cannot serve phase 2.
+/// `len` must be at least 2. A table shorter than phase 2 needs (`2n − 1` powers for an
+/// evaluation domain of `n` — 16,383 for this circuit's 8,192 domain) can still be
+/// contributed to and verified; `keys_init` refuses it.
+///
+/// Refuses to overwrite an existing table or transcript: a mistyped re-init would destroy a
+/// table a contributor has already worked on.
 pub fn ceremony_init(
     table_path: &Path,
     transcript_path: &Path,
@@ -97,11 +108,19 @@ pub fn ceremony_init(
             "a powers-of-tau table needs at least two entries".to_string(),
         ));
     }
+    for path in [table_path, transcript_path] {
+        if path.exists() {
+            return Err(ServiceError::Verification(format!(
+                "{} already exists: refusing to overwrite a ceremony file",
+                path.display()
+            )));
+        }
+    }
     let table = PowersOfTau::init(len);
     let transcript = Transcript::new();
     write_table(table_path, &table)?;
     write_transcript(transcript_path, &transcript)?;
-    Ok(outcome_for(&table, &transcript, Vec::new()))
+    outcome_for(&table, &transcript, Vec::new())
 }
 
 /// Add one contribution to the table: a fresh scalar from OS entropy, a transcript entry,
@@ -144,7 +163,7 @@ pub fn ceremony_contribute(
     write_table(table_path, &table)?;
     write_transcript(transcript_path, &transcript)?;
 
-    let mut out = outcome_for(&table, &transcript, Vec::new());
+    let mut out = outcome_for(&table, &transcript, Vec::new())?;
     out.head = hash;
     Ok(out)
 }
@@ -164,14 +183,15 @@ pub fn ceremony_verify(
     if let Err(why) = transcript.verify(&table) {
         problems.push(why);
     }
-    Ok(outcome_for(&table, &transcript, problems))
+    outcome_for(&table, &transcript, problems)
 }
 
 // ------------------------------------------------------------------------ phase 2
 
-fn ceremony_circuit() -> zkagent_proofs::PolicyConformanceCircuit {
+fn ceremony_circuit() -> Result<zkagent_proofs::PolicyConformanceCircuit, ServiceError> {
     // The circuit shape is fixed by the protocol constants, so a dummy instance fits.
-    let policy = Policy::new(1, 1, 1, 1, vec![0]).expect("dummy policy");
+    let policy = Policy::new(1, 1, 1, 1, vec![0])
+        .map_err(|e| ServiceError::Verification(format!("ceremony dummy policy: {e}")))?;
     let receipt = Receipt {
         total_amount: 0,
         action_count: 0,
@@ -180,7 +200,7 @@ fn ceremony_circuit() -> zkagent_proofs::PolicyConformanceCircuit {
         execution_id: 1,
         trace_root: [0u8; 32],
     };
-    build_circuit(&policy, &receipt, &[])
+    Ok(build_circuit(&policy, &receipt, &[]))
 }
 
 /// Start a phase-2 component key from a finished powers-of-tau table: QAP evaluations +
@@ -214,7 +234,7 @@ pub fn keys_init(table_path: &Path, keys_path: &Path) -> Result<CeremonyOutcome,
         Some(q) => q,
         None => {
             let q =
-                qap_evaluations(ceremony_circuit(), &table).map_err(ServiceError::Verification)?;
+                qap_evaluations(ceremony_circuit()?, &table).map_err(ServiceError::Verification)?;
             let mut out = fingerprint.as_bytes().to_vec();
             out.extend_from_slice(&q.to_bytes().map_err(ServiceError::Verification)?);
             write_atomic(&cache, &out)?;
@@ -330,6 +350,21 @@ mod tests {
         ceremony_init(&table, &transcript, 4).unwrap();
         assert!(ceremony_contribute(&table, &transcript, "  ", "", 1).is_err());
         assert_eq!(ceremony_verify(&table, &transcript).unwrap().entries, 0);
+    }
+
+    #[test]
+    fn re_init_refuses_to_overwrite_a_ceremony() {
+        let dir = tempfile::tempdir().unwrap();
+        let table = dir.path().join("pot.bin");
+        let transcript = dir.path().join("transcript.json");
+        ceremony_init(&table, &transcript, 8).unwrap();
+        ceremony_contribute(&table, &transcript, "alice", "", 1).unwrap();
+        let before = fs::read(&table).unwrap();
+
+        assert!(ceremony_init(&table, &transcript, 8).is_err());
+
+        assert_eq!(fs::read(&table).unwrap(), before);
+        assert_eq!(ceremony_verify(&table, &transcript).unwrap().entries, 1);
     }
 
     #[test]

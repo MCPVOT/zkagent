@@ -114,7 +114,7 @@ cargo run -- verify --json --keys keys/ --policy policy.json \
 `--json` keeps the exit codes (0 accept, 1 reject, 2 could not verify) and adds
 the two fields a harness branches on: a stable `verdict` and, on a rejection, a
 stable `reason_code` — `public_input_mismatch`, `unauthorised_policy`,
-`chain_mismatch`, `expired`, `missing_execution_id`, `already_accepted`,
+`chain_mismatch`, `expired`, `future_receipt`, `missing_execution_id`, `already_accepted`,
 `invalid_proof`, `malformed_proof`, `format_mismatch`. The prose `reason` stays
 beside it for humans. `REJECT` remains the default output; nothing that parsed
 the old line changes.

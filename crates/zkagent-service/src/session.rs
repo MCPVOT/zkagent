@@ -231,8 +231,18 @@ pub fn verify_session(index_path: &Path) -> Result<SessionOutcome, ServiceError>
         }
 
         roots.push(root);
-        total = total.saturating_add(listed_total);
-        action_count = action_count.saturating_add(listed_actions);
+        match total.checked_add(listed_total) {
+            Some(sum) => total = sum,
+            None => problems.push(format!(
+                "receipts[{position}] total {listed_total} overflows the session total"
+            )),
+        }
+        match action_count.checked_add(listed_actions) {
+            Some(sum) => action_count = sum,
+            None => problems.push(format!(
+                "receipts[{position}] action count {listed_actions} overflows the session count"
+            )),
+        }
         clean_rows += 1;
     }
 
@@ -454,6 +464,23 @@ mod tests {
         let outcome = verify_session(&tmp.path().join("session.json")).unwrap();
         assert!(!outcome.ok);
         assert!(outcome.problems.iter().any(|p| p.contains("session total")));
+    }
+
+    #[test]
+    fn totals_that_overflow_u64_reject() {
+        let tmp = tempfile::tempdir().unwrap();
+        let entries = [
+            (1001u64, u64::MAX, 1u64, "aa".repeat(32)),
+            (1002u64, 1u64, 1u64, "bb".repeat(32)),
+        ];
+        let roots: Vec<&str> = entries.iter().map(|e| e.3.as_str()).collect();
+        let root = root_for(&roots);
+        // The saturating sum would equal u64::MAX and match this stored total.
+        let session = session(&entries, &root, u64::MAX, 2);
+        build(tmp.path(), &entries, &session);
+        let outcome = verify_session(&tmp.path().join("session.json")).unwrap();
+        assert!(!outcome.ok);
+        assert!(outcome.problems.iter().any(|p| p.contains("overflows")));
     }
 
     #[test]
