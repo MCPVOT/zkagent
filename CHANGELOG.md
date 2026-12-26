@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.1+2026-12-24
+
+### Performance
+
+- `qap_evaluations` batch-multiplies R1CS rows with >= 8 terms (G1 and G2); `ceremony init-keys`
+  19.1 s -> 11.0 s, parity test still byte-equal to `LibsnarkReduction`.
+- `QapEvaluations` serialises (`to_bytes`/`from_bytes`) and `keys_init` caches it at
+  `<keys>.qap` under the table's 64-byte fingerprint, so a second `init-keys` on the same
+  table is a load and a different table recomputes.
+
 ## 0.5.0+2026-12-24
 
 ### Added
