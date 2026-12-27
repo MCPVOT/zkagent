@@ -315,6 +315,32 @@ Two things follow, and both are now permanent:
    element. It was checked against a deliberately permuted vector and fails, so
    it is a guard rather than decoration.
 
+## The QAP cache: cold vs warm `ceremony init-keys`
+
+Measured **2026-12-27** on the EVO-X2 laptop, `zkagent 0.6.0` release binary, real
+7,442-constraint circuit, under `evox2-build-run` (CPUQuota 50 %, `RAYON_NUM_THREADS=2`).
+Three rounds, each in a fresh directory with its own 16,384-power table (`pot.bin`
+1,572,872 B); the warm run is the second `init-keys` on the same table after the key file
+was moved aside, so `<keys>.qap` is present:
+
+| round | `init-keys`, no cache | `init-keys`, cache present | saved |
+|---|---|---|---|
+| 1 | 3 793 ms | 3 174 ms | 619 ms |
+| 2 | 3 694 ms | 3 115 ms | 579 ms |
+| 3 | 3 695 ms | 3 137 ms | 558 ms |
+
+Cold writes `<keys>.qap` (1,186,992 B: 64-byte table fingerprint + QAP bytes); with the cache
+present `keys_init` loads the evaluations instead of running `qap_evaluations`. The cache is
+worth **~0.6 s of 3.7 s (≈15 %)**: `KeyComponents::initialize` (the scalar multiplications
+over the key queries) dominates the command. The earlier `init-keys` 19.1 s → 11.0 s
+batch-mul figure was measured on 2 pinned cores with `taskset`, not under this wrapper, so
+the absolute times are not comparable round for round.
+
+The header is the binding, not a hint: with one byte of the 64-byte fingerprint flipped,
+`keys_init` takes the recompute branch and rewrites the cache
+(`a_tampered_qap_cache_header_forces_a_recompute`, `#[ignore]` release test, ~10 s). The
+test is mutation-checked: with the header comparison removed it fails.
+
 ## What is still not measured
 
 * Peak RSS for **this** circuit under the parallel feature. (29 MB was measured
