@@ -360,6 +360,43 @@ mod tests {
         assert_eq!(ceremony_verify(&table, &transcript).unwrap().entries, 1);
     }
 
+    /// A cached QAP whose 64-byte table fingerprint does not match the table in hand must never
+    /// be trusted: the header is the only thing binding the cached evaluations to the secret.
+    /// The mismatch takes the recompute branch and rewrites the cache under the real fingerprint.
+    #[test]
+    #[ignore = "runs the real 7,442-constraint circuit: ~15 s in release, too slow in debug"]
+    fn a_tampered_qap_cache_header_forces_a_recompute() {
+        let dir = tempfile::tempdir().unwrap();
+        let table = dir.path().join("pot.bin");
+        let transcript = dir.path().join("transcript.json");
+        ceremony_init(&table, &transcript, 16_384).unwrap();
+        let fingerprint = read_table(&table).unwrap().fingerprint().unwrap();
+
+        let first = dir.path().join("comp.bin");
+        keys_init(&table, &first).unwrap();
+        let good = fs::read(first.with_extension("qap")).unwrap();
+        assert!(good.len() > 64);
+        assert_eq!(std::str::from_utf8(&good[..64]).unwrap(), fingerprint);
+
+        // A second init-keys on a new path, handed the same cache with one header byte flipped.
+        let second = dir.path().join("comp2.bin");
+        let second_cache = second.with_extension("qap");
+        let mut tampered = good.clone();
+        tampered[0] = if tampered[0] == b'0' { b'1' } else { b'0' };
+        fs::write(&second_cache, &tampered).unwrap();
+
+        let out = keys_init(&table, &second).unwrap();
+        assert!(out.ok, "problems: {:?}", out.problems);
+
+        // The recompute branch ran: the cache was rewritten with the table's real fingerprint and
+        // the same QAP body (qap_evaluations is deterministic for a given table), and the key was
+        // written despite the tampered cache.
+        let rewritten = fs::read(&second_cache).unwrap();
+        assert_eq!(std::str::from_utf8(&rewritten[..64]).unwrap(), fingerprint);
+        assert_eq!(&rewritten[64..], &good[64..]);
+        assert!(!fs::read(&second).unwrap().is_empty());
+    }
+
     #[test]
     fn a_tampered_table_is_caught_by_verify() {
         let dir = tempfile::tempdir().unwrap();

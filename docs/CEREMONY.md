@@ -98,9 +98,10 @@ Groth16, not just self-consistent.
 ## Honest status
 
 - **In place now (phase 2 CLI):** `zkagent ceremony init-keys --table pot.bin --keys comp.bin`
-  (QAP evaluations + one random α/β/γ/δ from OS entropy, ~11 s on 2 pinned cores; a second
-  run on the same table loads the cached QAP evaluations from `<keys>.qap`, keyed by the
-  table's fingerprint),
+  (QAP evaluations + one random α/β/γ/δ from OS entropy; measured 2026-12-27 under
+  `evox2-build-run` at 50 % CPU quota: **3.7 s cold, 3.1 s with the cached QAP**, so the
+  `<keys>.qap` cache keyed by the table's fingerprint saves ~0.6 s — the key assembly
+  dominates; a tampered cache header forces a recompute, see `docs/MEASUREMENTS.md`),
   `ceremony contribute-keys --keys comp.bin` (four fresh scalars), and
   `ceremony finish --keys comp.bin --out keys/` (writes `vk.bin` 776 B and `pk.bin`
   1,449,328 B — the sizes the single-party setup produces). Smoke-tested end to end.
@@ -207,7 +208,7 @@ and catch a broken path before a real run. `zkagent 0.6.0`, release build, 50 % 
 | `ceremony init` (16,384 powers) | < 1 s | `pot.bin` 1,572,872 B, transcript 1,031 B |
 | `ceremony contribute` × 3 | 12–13 s each | one fresh τ from OS entropy; transcript +1 entry |
 | `ceremony verify` | 4 s | pairing consistency + transcript chain |
-| `ceremony init-keys` | 36 s | QAP evaluations for the 7,442 constraints; a later run on the same table loads `<keys>.qap` |
+| `ceremony init-keys` | 36 s | QAP evaluations for the 7,442 constraints; a later run on the same table loads `<keys>.qap` (a quiet-host re-measure on 2026-12-27: 3.7 s cold / 3.1 s warm, `docs/MEASUREMENTS.md`) |
 | `ceremony contribute-keys` × 2 | 4 s each | four fresh scalars |
 | `ceremony finish` | 2 s | `vk.bin` 776 B, `pk.bin` 1,449,328 B — the single-party sizes |
 
