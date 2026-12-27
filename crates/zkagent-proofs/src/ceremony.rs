@@ -39,6 +39,38 @@ pub struct PowersOfTau {
 /// [`Self::CHECKED`] entries catches any local tamper a contributor could make.
 const VERIFY_SAMPLE: usize = 32;
 
+/// Compressed point sizes on BN254: a G1 point is 32 bytes, a G2 point 64.
+const G1_BYTES: usize = 32;
+const G2_BYTES: usize = 64;
+
+/// Read a length prefix and refuse one the remaining bytes cannot hold.
+///
+/// Every `from_bytes` below parses a ceremony file that came from *another party* and
+/// then calls `Vec::with_capacity(n)`. A hostile length (say `u64::MAX / 2`) makes
+/// `with_capacity` abort the process — capacity overflow or a giant allocation —
+/// before a single point is decoded, which is a panic on hostile input. Bounding `n`
+/// by the encoded size of the entries (`entry_bytes` each) keeps the failure an `Err`.
+fn take_count(c: &mut &[u8], entry_bytes: usize) -> Result<usize, String> {
+    if c.len() < 8 {
+        return Err("truncated".into());
+    }
+    let mut h = [0u8; 8];
+    h.copy_from_slice(&c[..8]);
+    *c = &c[8..];
+    let n = u64::from_le_bytes(h);
+    let n = usize::try_from(n).map_err(|_| format!("length {n} does not fit this platform"))?;
+    let need = n
+        .checked_mul(entry_bytes)
+        .ok_or_else(|| format!("length {n} overflows the byte count"))?;
+    if c.len() < need {
+        return Err(format!(
+            "length {n} needs {need} bytes, {} are left",
+            c.len()
+        ));
+    }
+    Ok(n)
+}
+
 impl PowersOfTau {
     /// Start a table of `len` powers: the contribution chain starts here, at `τ = 1`
     /// (every entry is the generator, and the first contribution sets the real τ).
@@ -137,14 +169,12 @@ impl PowersOfTau {
     }
 
     /// Read back [`Self::to_bytes`].
+    ///
+    /// The length prefix is checked against the bytes present before anything is
+    /// allocated, so a hostile table is an `Err` rather than a capacity panic.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
-        if bytes.len() < 8 {
-            return Err("table is too short".to_string());
-        }
-        let mut header = [0u8; 8];
-        header.copy_from_slice(&bytes[..8]);
-        let len = u64::from_le_bytes(header) as usize;
-        let mut cursor = &bytes[8..];
+        let mut cursor = bytes;
+        let len = take_count(&mut cursor, G1_BYTES + G2_BYTES)?;
         let mut g1 = Vec::with_capacity(len);
         for _ in 0..len {
             g1.push(G1Affine::deserialize_compressed(&mut cursor).map_err(|e| e.to_string())?);
@@ -466,17 +496,11 @@ impl KeyComponents {
     }
 
     /// Read back [`Self::to_bytes`].
+    ///
+    /// Every length prefix is checked against the bytes present before a vector is
+    /// allocated, so a hostile component key is an `Err` rather than a capacity panic.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
         let mut c: &[u8] = bytes;
-        fn take_u64(c: &mut &[u8]) -> Result<usize, String> {
-            if c.len() < 8 {
-                return Err("truncated".into());
-            }
-            let mut h = [0u8; 8];
-            h.copy_from_slice(&c[..8]);
-            *c = &c[8..];
-            Ok(u64::from_le_bytes(h) as usize)
-        }
         let alpha_g1 = G1Affine::deserialize_compressed(&mut c).map_err(|e| e.to_string())?;
         let beta_g1 = G1Affine::deserialize_compressed(&mut c).map_err(|e| e.to_string())?;
         let delta_g1 = G1Affine::deserialize_compressed(&mut c).map_err(|e| e.to_string())?;
@@ -484,7 +508,7 @@ impl KeyComponents {
         let gamma_g2 = G2Affine::deserialize_compressed(&mut c).map_err(|e| e.to_string())?;
         let delta_g2 = G2Affine::deserialize_compressed(&mut c).map_err(|e| e.to_string())?;
         let triples = |c: &mut &[u8]| -> Result<Vec<[G1Affine; 3]>, String> {
-            let n = take_u64(c)?;
+            let n = take_count(c, 3 * G1_BYTES)?;
             let mut out = Vec::with_capacity(n);
             for _ in 0..n {
                 out.push([
@@ -498,7 +522,7 @@ impl KeyComponents {
         let gamma_abc = triples(&mut c)?;
         let l_query = triples(&mut c)?;
         let read_g1 = |c: &mut &[u8]| -> Result<Vec<G1Affine>, String> {
-            let n = take_u64(c)?;
+            let n = take_count(c, G1_BYTES)?;
             let mut out = Vec::with_capacity(n);
             for _ in 0..n {
                 out.push(G1Affine::deserialize_compressed(&mut *c).map_err(|e| e.to_string())?);
@@ -508,7 +532,7 @@ impl KeyComponents {
         let h_query = read_g1(&mut c)?;
         let a_query = read_g1(&mut c)?;
         let b_g1_query = read_g1(&mut c)?;
-        let n2 = take_u64(&mut c)?;
+        let n2 = take_count(&mut c, G2_BYTES)?;
         let mut b_g2_query = Vec::with_capacity(n2);
         for _ in 0..n2 {
             b_g2_query.push(G2Affine::deserialize_compressed(&mut c).map_err(|e| e.to_string())?);
@@ -618,6 +642,10 @@ impl QapEvaluations {
     }
 
     /// Read back [`Self::to_bytes`].
+    ///
+    /// Every vector length is checked against the bytes present before the vector is
+    /// allocated, so a tampered `<keys>.qap` cache is a `None`/`Err` rather than a
+    /// capacity panic (this parser also runs on the cached file in `keys_init`).
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
         let mut c = bytes;
         fn take_u64(c: &mut &[u8]) -> Result<u64, String> {
@@ -632,7 +660,7 @@ impl QapEvaluations {
         let domain_size = take_u64(&mut c)? as usize;
         let num_instance_variables = take_u64(&mut c)? as usize;
         let g1 = |c: &mut &[u8]| -> Result<Vec<G1Affine>, String> {
-            let n = take_u64(c)? as usize;
+            let n = take_count(c, G1_BYTES)?;
             let mut out = Vec::with_capacity(n);
             for _ in 0..n {
                 out.push(G1Affine::deserialize_compressed(&mut *c).map_err(|e| e.to_string())?);
@@ -642,7 +670,7 @@ impl QapEvaluations {
         let u_g1 = g1(&mut c)?;
         let v_g1 = g1(&mut c)?;
         let w_g1 = g1(&mut c)?;
-        let n2 = take_u64(&mut c)? as usize;
+        let n2 = take_count(&mut c, G2_BYTES)?;
         let mut v_g2 = Vec::with_capacity(n2);
         for _ in 0..n2 {
             v_g2.push(G2Affine::deserialize_compressed(&mut c).map_err(|e| e.to_string())?);
@@ -1200,5 +1228,54 @@ mod tests {
         assert_eq!(again.vk.gamma_abc_g1, scaled.vk.gamma_abc_g1);
         assert_eq!(again.h_query, scaled.h_query);
         assert_eq!(again.l_query, scaled.l_query);
+    }
+
+    /// Every ceremony file comes from another party, so its length prefixes are hostile
+    /// input. Before the bound, `Vec::with_capacity(u64::MAX / 2)` aborted the process
+    /// (capacity overflow) instead of returning an error.
+    #[test]
+    fn a_hostile_length_in_a_table_is_an_error_not_a_capacity_panic() {
+        let mut bytes = (u64::MAX / 2).to_le_bytes().to_vec();
+        bytes.extend_from_slice(&[0u8; 16]);
+        let err = PowersOfTau::from_bytes(&bytes).expect_err("a huge length must be refused");
+        assert!(err.contains("length"), "unexpected error: {err}");
+
+        // A length small enough to allocate but larger than the file is refused by the
+        // byte-count bound too, before any allocation.
+        let mut short = 1_000_000u64.to_le_bytes().to_vec();
+        short.extend_from_slice(&[0u8; 32]);
+        assert!(PowersOfTau::from_bytes(&short).is_err());
+    }
+
+    #[test]
+    fn a_hostile_length_in_a_component_key_is_an_error_not_a_capacity_panic() {
+        // The six fixed points (alpha, beta, delta in G1; beta, gamma, delta in G2),
+        // then a hostile count for gamma_abc.
+        let mut bytes = Vec::new();
+        for _ in 0..3 {
+            G1Projective::generator()
+                .into_affine()
+                .serialize_compressed(&mut bytes)
+                .unwrap();
+        }
+        for _ in 0..3 {
+            G2Projective::generator()
+                .into_affine()
+                .serialize_compressed(&mut bytes)
+                .unwrap();
+        }
+        bytes.extend_from_slice(&(u64::MAX / 2).to_le_bytes());
+        let err = KeyComponents::from_bytes(&bytes).expect_err("a huge length must be refused");
+        assert!(err.contains("length"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn a_hostile_length_in_qap_evaluations_is_an_error_not_a_capacity_panic() {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&8u64.to_le_bytes()); // domain_size
+        bytes.extend_from_slice(&17u64.to_le_bytes()); // num_instance_variables
+        bytes.extend_from_slice(&(u64::MAX / 2).to_le_bytes()); // u_g1 count
+        let err = QapEvaluations::from_bytes(&bytes).expect_err("a huge length must be refused");
+        assert!(err.contains("length"), "unexpected error: {err}");
     }
 }
