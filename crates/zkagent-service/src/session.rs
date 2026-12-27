@@ -123,6 +123,18 @@ pub fn verify_session(index_path: &Path) -> Result<SessionOutcome, ServiceError>
         .to_string();
 
     let mut problems: Vec<String> = Vec::new();
+    // The writer stamps `"version": 1`. An index that declares another version — or none —
+    // is not judged by v1 rules.
+    match index.get("version").and_then(Value::as_u64) {
+        Some(1) => {}
+        Some(other) => problems.push(format!(
+            "session index version {other} is not 1; this build only understands version 1"
+        )),
+        None => problems.push(
+            "session index has no numeric version field; this build only understands version 1"
+                .to_string(),
+        ),
+    }
     let mut roots: Vec<String> = Vec::with_capacity(entries.len());
     let mut total: u64 = 0;
     let mut action_count: u64 = 0;
@@ -385,6 +397,42 @@ mod tests {
         assert_eq!(outcome.total, 17);
         assert_eq!(outcome.receipt_count, 2);
         assert_eq!(outcome.action_count, 9);
+    }
+
+    #[test]
+    fn a_foreign_session_version_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let entries = [(1001u64, 9u64, 5u64, "aa".repeat(32))];
+        let roots: Vec<&str> = entries.iter().map(|e| e.3.as_str()).collect();
+        let root = root_for(&roots);
+        let session = session(&entries, &root, 9, 5);
+        build(tmp.path(), &entries, &session);
+        let index = tmp.path().join("session.json");
+        assert!(verify_session(&index).unwrap().ok);
+
+        let mut doc: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&index).unwrap()).unwrap();
+        doc["version"] = serde_json::json!(2);
+        write(&index, &doc);
+        let out = verify_session(&index).unwrap();
+        assert!(!out.ok);
+        assert!(
+            out.problems.iter().any(|p| p.contains("version 2")),
+            "{:?}",
+            out.problems
+        );
+
+        doc.as_object_mut().unwrap().remove("version");
+        write(&index, &doc);
+        let out = verify_session(&index).unwrap();
+        assert!(!out.ok);
+        assert!(
+            out.problems
+                .iter()
+                .any(|p| p.contains("no numeric version")),
+            "{:?}",
+            out.problems
+        );
     }
 
     #[test]

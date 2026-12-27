@@ -156,6 +156,19 @@ pub enum ManifestError {
         got: usize,
     },
 
+    /// The manifest's declared sha2-256 disagrees with the bytes. The CID already
+    /// matched, so this is a manifest-metadata error, not a transport one — but the
+    /// `sha256` field is the one a human checks with `sha256sum`, so it may not lie.
+    #[error("{artifact}: declared sha256 {expected} does not match the bytes ({got})")]
+    Sha256 {
+        /// Which artifact.
+        artifact: &'static str,
+        /// The digest the manifest declared.
+        expected: String,
+        /// The digest of the received bytes.
+        got: String,
+    },
+
     /// The document is not an attestation manifest.
     #[error("not a zkagent attestation manifest (kind {0:?})")]
     Kind(String),
@@ -267,6 +280,15 @@ impl AttestationManifest {
                     });
                 }
 
+                let digest = sha256_hex(&bytes);
+                if digest != artifact.sha256 {
+                    return Err(ManifestError::Sha256 {
+                        artifact: label,
+                        expected: artifact.sha256.clone(),
+                        got: digest,
+                    });
+                }
+
                 Ok(bytes)
             };
 
@@ -314,6 +336,33 @@ mod tests {
         assert_eq!(bundle.policy, policy);
         assert_eq!(bundle.receipt, receipt);
         assert_eq!(bundle.proof, proof);
+    }
+
+    #[test]
+    fn a_wrong_declared_sha256_is_refused_even_when_the_cid_matches() {
+        let (vk, policy, receipt, proof) = bundle();
+        let mut manifest = manifest_for(&vk, &policy, &receipt, &proof);
+        manifest.policy.sha256 = "00".repeat(32);
+
+        let mut source = MemorySource::new();
+        source.put(&vk).expect("put vk");
+        source.put(&policy).expect("put policy");
+        source.put(&receipt).expect("put receipt");
+        source.put(&proof).expect("put proof");
+
+        let err = manifest
+            .collect(&source)
+            .expect_err("a wrong declared sha256 must be refused");
+        assert!(
+            matches!(
+                err,
+                ManifestError::Sha256 {
+                    artifact: "policy",
+                    ..
+                }
+            ),
+            "unexpected error: {err}"
+        );
     }
 
     #[test]
