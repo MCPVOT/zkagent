@@ -15,6 +15,7 @@ because a cited report still only covers its slice.
 | 07 | [`07-zkml-zkvm-systems.md`](07-zkml-zkvm-systems.md) | zkML / zkVM | Measured proof sizes, times and memory floors per system | Fixed-shape Groth16 confirmed; **the 3 GB droplet cannot run any zkVM prover** (3.3–16 GB floor) | Benchmark precision: single runs, no intervals; vendor numbers are labelled as vendor claims |
 | 08 | [`08-a2a-protocols-and-trust.md`](08-a2a-protocols-and-trust.md) | A2A / interop | A2A v1.0.0 leaves authorization "implementation-specific" (§7.5); no attenuation rule; `revok` appears once in 182 KB | Where ZK adds something a protocol does not: execution binding, predicate disclosure, revocation | That a protocol will adopt a ZK binding; that the specs stay as read |
 | 09 | [`09-a2h-delegation-revocation.md`](09-a2h-delegation-revocation.md) | Delegation / revocation | Epoch-rooted sparse-Merkle non-membership is the implementable revocation path; delegation-hop and trace-root costs | Revocation design (not yet implemented) | The constraint law was measured on a **0.6.0 probe tree**, not this repo's pinned 0.5.x |
+| 10 | [`10-zk-options-after-v0.md`](10-zk-options-after-v0.md) | Options after v0 | Six options priced: STARK vs Groth16, folding, PQ signatures, batch verify, Pippenger QAP, contribute batch-mul; `sunspot` is Groth16-on-Solana, not folding | None — all six stay out of v0 (Pippenger is a low-priority candidate) | That any of the option costs were prototyped; the pairing split and PQ verify times are unmeasured |
 
 ## Measurement provenance
 

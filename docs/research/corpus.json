@@ -84,6 +84,16 @@
       "slices": ["delegation", "revocation"],
       "sources_checked": "2026-10-28",
       "notes": "Constraint costs measured on an arkworks 0.6.0 probe tree, not the pinned 0.5.x; re-measure before budgeting."
+    },
+    {
+      "id": "10",
+      "path": "10-zk-options-after-v0.md",
+      "title": "ZK options after v0: STARK, folding, PQ signatures, batch verification, MSM",
+      "as_of": "2026-12-27",
+      "status": "current",
+      "slices": ["zk-options"],
+      "sources_checked": "2026-12-27",
+      "notes": "Decisions only; no prototypes built. Corrects the handoff's sunspot premise (Groth16-on-Solana, not folding)."
     }
   ]
 }
