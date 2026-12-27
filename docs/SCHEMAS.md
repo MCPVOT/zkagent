@@ -92,6 +92,15 @@ never appears in an artifact.
 | `root` | `String` | The root this path walks to, hex-encoded little-endian. |
 | `path` | `Vec<PathStep>` | Sibling hashes, leaf level first. |
 
+## `DisclosureVerdict`
+
+| field | type | meaning |
+| --- | --- | --- |
+| `accepted` | `bool` | True when the revealed leaf and its siblings walk to the receipt's `trace_root`. |
+| `index` | `usize` | The slot the claim names. |
+| `leaf_digest` | `u64` | The digest the claim reveals. |
+| `problem` | `Option<String>` | Why the claim was refused; `None` when it was accepted. |
+
 ## `KeyComponents`
 
 | field | type | meaning |
@@ -330,6 +339,14 @@ never appears in an artifact.
 | `policy` | `Vec<u8>` | Signed policy bytes. |
 | `receipt` | `Vec<u8>` | Receipt bytes. |
 | `proof` | `Vec<u8>` | Proof bytes. |
+
+## `VerifyDisclosureOutcome`
+
+| field | type | meaning |
+| --- | --- | --- |
+| `verdict` | `Verdict` | The proof verdict — the same one [`verify`] would return. |
+| `recorded` | `bool` | Whether the execution id is in the replay ledger after this call. It is recorded only when the proof and, if supplied, the disclosure both accepted. |
+| `disclosure` | `Option<DisclosureVerdict>` | The disclosure verdict. `None` when no disclosure was supplied, or when the proof was rejected: a disclosure is a narrower claim about the same receipt and is not checked against a proof that failed. |
 
 ## `VerifyOutcome`
 

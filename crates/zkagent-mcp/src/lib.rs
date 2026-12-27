@@ -544,43 +544,43 @@ fn tool_verify(args: &Value) -> Result<Value, RpcError> {
         })?;
 
     let seen_path = opt_str(args, "seen_path").map(PathBuf::from);
-    let outcome = zkagent_service::verify(
+    let claim: Option<zkagent_service::Disclosure> = match opt_str(args, "disclosure_path") {
+        Some(path) => Some(zkagent_service::read_json(Path::new(&path)).map_err(service_error)?),
+        None => None,
+    };
+
+    let outcome = zkagent_service::verify_with_disclosure(
         &keys_dir,
         &policy_path,
         &receipt,
         &proof,
         opt_u64(args, "now"),
         seen_path.as_deref(),
+        claim.as_ref(),
     )
     .map_err(|e| RpcError {
         code: -32000,
         message: e.to_string(),
     })?;
 
-    let mut payload = verdict_fields(&outcome, seen_path.as_deref());
+    let mut payload = verdict_fields(&outcome.verdict, outcome.recorded, seen_path.as_deref());
 
-    // The disclosure is a second, narrower claim: checked only when the proof itself was
-    // accepted, and it can still fail. A failed disclosure turns the combined answer into a
-    // rejection while keeping `proof_accepted: true` so the two claims are never confused.
-    if let Some(path) = opt_str(args, "disclosure_path") {
-        if payload["accepted"].as_bool() == Some(true) {
-            let claim: zkagent_service::Disclosure =
-                zkagent_service::read_json(Path::new(&path)).map_err(service_error)?;
-            match zkagent_service::check_disclosure(&claim, &receipt) {
-                Ok(()) => {
-                    payload["disclosure"] = json!({
-                        "accepted": true,
-                        "index": claim.index,
-                        "leaf_digest": claim.leaf_digest,
-                    });
-                }
-                Err(why) => {
-                    payload["accepted"] = Value::Bool(false);
-                    payload["proof_accepted"] = Value::Bool(true);
-                    payload["reason_code"] = Value::String("disclosure_reject".to_string());
-                    payload["reason"] = Value::String(why);
-                }
-            }
+    // The disclosure is a second, narrower claim: the service checks it only when the proof
+    // itself was accepted, and records the execution id only when both accept. A failed
+    // disclosure turns the combined answer into a rejection while keeping
+    // `proof_accepted: true` so the two claims are never confused.
+    if let Some(d) = &outcome.disclosure {
+        if d.accepted {
+            payload["disclosure"] = json!({
+                "accepted": true,
+                "index": d.index,
+                "leaf_digest": d.leaf_digest,
+            });
+        } else {
+            payload["accepted"] = Value::Bool(false);
+            payload["proof_accepted"] = Value::Bool(true);
+            payload["reason_code"] = Value::String("disclosure_reject".to_string());
+            payload["reason"] = Value::String(d.problem.clone().unwrap_or_default());
         }
     }
 
@@ -588,8 +588,12 @@ fn tool_verify(args: &Value) -> Result<Value, RpcError> {
 }
 
 /// The MCP shape of a verdict, shared by `zkagent_verify` and `zkagent_verify_bundle`.
-fn verdict_fields(outcome: &zkagent_service::VerifyOutcome, seen: Option<&Path>) -> Value {
-    let (accepted, reason_code, reason) = match &outcome.verdict {
+fn verdict_fields(
+    verdict: &zkagent_service::Verdict,
+    recorded: bool,
+    seen: Option<&Path>,
+) -> Value {
+    let (accepted, reason_code, reason) = match verdict {
         zkagent_service::Verdict::Accept => (true, Value::Null, Value::Null),
         zkagent_service::Verdict::Reject(r) => (
             false,
@@ -601,7 +605,7 @@ fn verdict_fields(outcome: &zkagent_service::VerifyOutcome, seen: Option<&Path>)
         "accepted": accepted,
         "reason_code": reason_code,
         "reason": reason,
-        "recorded_execution_id": outcome.recorded,
+        "recorded_execution_id": recorded,
         "replay_state": seen.map(|p| p.display().to_string())
     })
 }
@@ -693,7 +697,11 @@ fn tool_verify_bundle(args: &Value) -> Result<Value, RpcError> {
         seen_path.as_deref(),
     )
     .map_err(service_error)?;
-    Ok(ok(verdict_fields(&outcome, seen_path.as_deref())))
+    Ok(ok(verdict_fields(
+        &outcome.verdict,
+        outcome.recorded,
+        seen_path.as_deref(),
+    )))
 }
 
 fn tool_ceremony(args: &Value) -> Result<Value, RpcError> {
@@ -1282,6 +1290,133 @@ mod tests {
             bundle_replay["result"]["structuredContent"]["reason_code"],
             json!("already_accepted"),
             "{bundle_replay}"
+        );
+    }
+
+    /// A refused disclosure must not spend the execution id in the replay ledger: the retry
+    /// with the honest disclosure must still accept through the tool surface.
+    #[test]
+    fn a_refused_disclosure_does_not_burn_the_execution_id_through_tools() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let keys_dir = dir.path().join("keys");
+        let policy_path = dir.path().join("policy.json");
+        let receipt_path = dir.path().join("receipt.json");
+        let actions_path = dir.path().join("actions.json");
+        let proof_path = dir.path().join("proof.json");
+        let disclosure_path = dir.path().join("disclosure.json");
+        let tampered_path = dir.path().join("disclosure-tampered.json");
+        let seen_path = dir.path().join("seen.json");
+
+        fs::write(
+            &actions_path,
+            r#"[{"target":3,"amount":250,"trace_digest":11},{"target":7,"amount":150,"trace_digest":22}]"#,
+        )
+        .expect("write actions");
+        let actions = zkagent_service::read_actions(&actions_path).expect("read actions");
+        let root = zkagent_proofs::merkle::root_bytes_for_actions(&actions);
+        fs::write(
+            &receipt_path,
+            format!(
+                r#"{{"total_amount":400,"action_count":2,"completed_at":1500,"chain_id":1,"execution_id":1001,"trace_root":"{}"}}"#,
+                hex_encode(&root)
+            ),
+        )
+        .expect("write receipt");
+
+        let server = Server::new();
+        let tool = |name: &str, arguments: Value| -> Value {
+            server
+                .handle(&json!({
+                    "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                    "params": { "name": name, "arguments": arguments }
+                }))
+                .expect("every request with an id is answered")
+        };
+        let path = |p: &Path| p.display().to_string();
+
+        assert_eq!(
+            tool(
+                "zkagent_setup",
+                json!({ "keys_dir": path(&keys_dir), "seed": 7 })
+            )["result"]["isError"],
+            json!(false)
+        );
+        assert_eq!(
+            tool(
+                "zkagent_authorize",
+                json!({
+                    "policy_path": path(&policy_path),
+                    "max_amount": 1000, "max_per_action": 300, "expires_at": 2000,
+                    "chain_id": 1, "targets": [3, 7, 9], "seed": 7
+                })
+            )["result"]["isError"],
+            json!(false)
+        );
+        assert_eq!(
+            tool(
+                "zkagent_prove",
+                json!({
+                    "keys_dir": path(&keys_dir), "policy_path": path(&policy_path),
+                    "receipt_path": path(&receipt_path), "actions_path": path(&actions_path),
+                    "proof_path": path(&proof_path)
+                })
+            )["result"]["isError"],
+            json!(false)
+        );
+        assert_eq!(
+            tool(
+                "zkagent_disclose",
+                json!({
+                    "actions_path": path(&actions_path), "index": 0,
+                    "receipt_path": path(&receipt_path), "out_path": path(&disclosure_path)
+                })
+            )["result"]["isError"],
+            json!(false)
+        );
+
+        let honest = fs::read_to_string(&disclosure_path).expect("read disclosure");
+        let mut doc: Value = serde_json::from_str(&honest).expect("parse disclosure");
+        doc["leaf_digest"] = json!(999);
+        fs::write(&tampered_path, serde_json::to_string(&doc).unwrap()).expect("write tampered");
+
+        let verify_args = |disclosure: &Path| -> Value {
+            json!({
+                "keys_dir": path(&keys_dir), "policy_path": path(&policy_path),
+                "receipt_path": path(&receipt_path), "proof_path": path(&proof_path),
+                "now": 1600, "seen_path": path(&seen_path),
+                "disclosure_path": path(disclosure)
+            })
+        };
+
+        let refused = tool("zkagent_verify", verify_args(&tampered_path));
+        assert_eq!(
+            refused["result"]["structuredContent"]["accepted"],
+            json!(false),
+            "{refused}"
+        );
+        assert_eq!(
+            refused["result"]["structuredContent"]["proof_accepted"],
+            json!(true)
+        );
+        assert_eq!(
+            refused["result"]["structuredContent"]["reason_code"],
+            json!("disclosure_reject")
+        );
+        assert!(
+            !seen_path.exists(),
+            "a refused disclosure must not write the replay ledger"
+        );
+
+        // The honest disclosure with the same seen file must accept: the id was not spent.
+        let accepted = tool("zkagent_verify", verify_args(&disclosure_path));
+        assert_eq!(
+            accepted["result"]["structuredContent"]["accepted"],
+            json!(true),
+            "{accepted}"
+        );
+        assert_eq!(
+            accepted["result"]["structuredContent"]["recorded_execution_id"],
+            json!(true)
         );
     }
 

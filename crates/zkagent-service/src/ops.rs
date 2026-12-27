@@ -41,6 +41,7 @@ use zkagent_proofs::prover::{
 };
 use zkagent_verifier::{verify as verify_proof, RejectReason, Verdict};
 
+use crate::disclosure::{Disclosure, DisclosureVerdict};
 use crate::error::ServiceError;
 use crate::wire::{ActionJson, AuthorizedPolicy, ReceiptJson, SignedPolicyFile};
 
@@ -119,6 +120,28 @@ pub struct VerifyOutcome {
 
 impl VerifyOutcome {
     /// Whether the verdict is an acceptance.
+    #[must_use]
+    pub fn accepted(&self) -> bool {
+        matches!(self.verdict, Verdict::Accept)
+    }
+}
+
+/// What [`verify_with_disclosure`] concluded.
+#[derive(Debug, Clone)]
+pub struct VerifyDisclosureOutcome {
+    /// The proof verdict — the same one [`verify`] would return.
+    pub verdict: Verdict,
+    /// Whether the execution id is in the replay ledger after this call. It is recorded
+    /// only when the proof and, if supplied, the disclosure both accepted.
+    pub recorded: bool,
+    /// The disclosure verdict. `None` when no disclosure was supplied, or when the proof
+    /// was rejected: a disclosure is a narrower claim about the same receipt and is not
+    /// checked against a proof that failed.
+    pub disclosure: Option<DisclosureVerdict>,
+}
+
+impl VerifyDisclosureOutcome {
+    /// Whether the proof was accepted.
     #[must_use]
     pub fn accepted(&self) -> bool {
         matches!(self.verdict, Verdict::Accept)
@@ -309,6 +332,37 @@ pub fn verify(
     now: Option<u64>,
     seen: Option<&Path>,
 ) -> Result<VerifyOutcome, ServiceError> {
+    let outcome = verify_with_disclosure(keys_dir, policy_path, receipt, proof, now, seen, None)?;
+    Ok(VerifyOutcome {
+        verdict: outcome.verdict,
+        recorded: outcome.recorded,
+    })
+}
+
+/// Verify a proof and, when `disclosure` is supplied, the disclosure claim against the
+/// same receipt.
+///
+/// Two orderings live here, not in the shells, because both are protocol rules:
+///
+/// - the disclosure is a narrower claim about the same receipt, so it is checked only
+///   when the proof itself was accepted. A rejected proof keeps its own rejection; a
+///   disclosure says nothing about a proof that failed;
+/// - the execution id is recorded in the replay ledger only when **every** claim
+///   accepted. A proof accept followed by a refused disclosure must leave the ledger
+///   untouched — otherwise the caller fixes the disclosure file, retries, and is told
+///   `already_accepted` about a command that answered reject.
+///
+/// # Errors
+/// The same as [`verify`].
+pub fn verify_with_disclosure(
+    keys_dir: &Path,
+    policy_path: &Path,
+    receipt: &Receipt,
+    proof: &ProofBytes,
+    now: Option<u64>,
+    seen: Option<&Path>,
+    disclosure: Option<&Disclosure>,
+) -> Result<VerifyDisclosureOutcome, ServiceError> {
     let signed = read_signed_policy(policy_path)?;
     let vk_bytes = fs::read(keys_dir.join("vk.bin"))
         .map_err(|e| ServiceError::io(keys_dir.join("vk.bin"), e))?;
@@ -320,7 +374,15 @@ pub fn verify(
         None => None,
     };
 
-    verify_with_vk(&vk_bytes, &signed, receipt, proof, now, state.as_mut())
+    verify_with_vk_inner(
+        &vk_bytes,
+        &signed,
+        receipt,
+        proof,
+        now,
+        state.as_mut(),
+        disclosure,
+    )
 }
 
 /// Verify with the verifying key supplied as bytes, and the policy already parsed.
@@ -340,8 +402,26 @@ pub fn verify_with_vk(
     receipt: &Receipt,
     proof: &ProofBytes,
     now: Option<u64>,
-    mut state: Option<&mut SeenExecutions>,
+    state: Option<&mut SeenExecutions>,
 ) -> Result<VerifyOutcome, ServiceError> {
+    let outcome = verify_with_vk_inner(vk_bytes, signed, receipt, proof, now, state, None)?;
+    Ok(VerifyOutcome {
+        verdict: outcome.verdict,
+        recorded: outcome.recorded,
+    })
+}
+
+/// The one implementation: replay check, proof verdict, optional disclosure verdict, and
+/// the record — which happens only when the proof accepted and any disclosure did too.
+fn verify_with_vk_inner(
+    vk_bytes: &[u8],
+    signed: &SignedPolicyFile,
+    receipt: &Receipt,
+    proof: &ProofBytes,
+    now: Option<u64>,
+    mut state: Option<&mut SeenExecutions>,
+    disclosure: Option<&Disclosure>,
+) -> Result<VerifyDisclosureOutcome, ServiceError> {
     let policy = signed
         .policy
         .to_policy()
@@ -353,32 +433,42 @@ pub fn verify_with_vk(
 
     if let Some(s) = &state {
         if s.contains(receipt.execution_id) {
-            return Ok(VerifyOutcome {
+            return Ok(VerifyDisclosureOutcome {
                 verdict: Verdict::Reject(RejectReason::AlreadyAccepted(receipt.execution_id)),
                 recorded: false,
+                disclosure: None,
             });
         }
     }
 
     let verdict = verify_proof(vk_bytes, &policy, receipt, proof, &pubkey, &sig, now);
 
+    let disclosure_verdict = match (&verdict, disclosure) {
+        (Verdict::Accept, Some(claim)) => Some(DisclosureVerdict::check(claim, receipt)),
+        _ => None,
+    };
+    let disclosure_refused = disclosure_verdict.as_ref().is_some_and(|d| !d.accepted);
+
     if let Verdict::Accept = verdict {
-        if let Some(s) = state.as_mut() {
-            match s.record(receipt.execution_id) {
-                Ok(true) => {}
-                Ok(false) => {
-                    // Recorded between the check and now: treat it as the replay.
-                    return Ok(VerifyOutcome {
-                        verdict: Verdict::Reject(RejectReason::AlreadyAccepted(
-                            receipt.execution_id,
-                        )),
-                        recorded: false,
-                    });
-                }
-                Err(e) => {
-                    // An acceptance the verifier cannot remember is a replay
-                    // waiting to happen. Refuse it.
-                    return Err(ServiceError::Replay(e.to_string()));
+        if !disclosure_refused {
+            if let Some(s) = state.as_mut() {
+                match s.record(receipt.execution_id) {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        // Recorded between the check and now: treat it as the replay.
+                        return Ok(VerifyDisclosureOutcome {
+                            verdict: Verdict::Reject(RejectReason::AlreadyAccepted(
+                                receipt.execution_id,
+                            )),
+                            recorded: false,
+                            disclosure: None,
+                        });
+                    }
+                    Err(e) => {
+                        // An acceptance the verifier cannot remember is a replay
+                        // waiting to happen. Refuse it.
+                        return Err(ServiceError::Replay(e.to_string()));
+                    }
                 }
             }
         }
@@ -387,7 +477,11 @@ pub fn verify_with_vk(
     let recorded = state
         .as_ref()
         .is_some_and(|s| s.contains(receipt.execution_id));
-    Ok(VerifyOutcome { verdict, recorded })
+    Ok(VerifyDisclosureOutcome {
+        verdict,
+        recorded,
+        disclosure: disclosure_verdict,
+    })
 }
 
 /// Read a signed policy file.

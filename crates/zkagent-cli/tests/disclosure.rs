@@ -242,6 +242,74 @@ fn a_disclosure_for_another_execution_is_refused_by_name() {
 }
 
 #[test]
+fn a_refused_disclosure_does_not_burn_the_execution_id() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    execution(dir);
+    ok(
+        &[
+            "disclose",
+            "--actions",
+            "actions.json",
+            "--index",
+            "0",
+            "--receipt",
+            "receipt.json",
+            "--out",
+            "disclosure.json",
+        ],
+        dir,
+    );
+
+    let path = dir.join("disclosure.json");
+    let honest = std::fs::read_to_string(&path).unwrap();
+    let mut doc: serde_json::Value = serde_json::from_str(&honest).unwrap();
+    doc["leaf_digest"] = serde_json::json!(12);
+    std::fs::write(&path, doc.to_string()).unwrap();
+
+    let verify_with_seen = |disclosure: &str| -> Output {
+        zkagent(
+            &[
+                "verify",
+                "--keys",
+                "keys",
+                "--policy",
+                "policy.json",
+                "--receipt",
+                "receipt.json",
+                "--proof",
+                "proof.json",
+                "--now",
+                "1600",
+                "--seen",
+                "seen.json",
+                "--disclosure",
+                disclosure,
+            ],
+            dir,
+        )
+    };
+
+    let refused = verify_with_seen("disclosure.json");
+    assert_eq!(
+        refused.status.code(),
+        Some(1),
+        "a false disclosure must exit 1 even when the proof verifies"
+    );
+
+    // The honest disclosure with the same --seen file must accept: a refused disclosure
+    // must leave the replay ledger untouched, not spend the execution id.
+    std::fs::write(&path, honest).unwrap();
+    let accepted = verify_with_seen("disclosure.json");
+    assert!(
+        accepted.status.success(),
+        "the retry with the honest disclosure must accept\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&accepted.stdout),
+        String::from_utf8_lossy(&accepted.stderr)
+    );
+}
+
+#[test]
 fn disclosing_an_index_outside_the_actions_is_an_error_not_a_panic() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
