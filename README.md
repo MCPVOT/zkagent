@@ -72,7 +72,7 @@ server (`crates/zkagent-mcp`) and the Hermes plugin
 
 Measured on this tree, not promised (method in [`docs/MEASUREMENTS.md`](docs/MEASUREMENTS.md)):
 **7,442 constraints**, 16 public inputs, `prove` ~437 ms median for one 8-slot batch,
-`verify` ~11 ms stateless, receipt 199 B, proof 128 B compressed. **185 tests** across eight
+`verify` ~11 ms stateless, receipt 199 B, proof 128 B compressed. **201 tests** across eight
 crates, including the six negative controls that must refuse.
 
 ## Quick start
@@ -288,9 +288,9 @@ is how a format mismatch becomes a mystery:
 
 ```bash
 zkagent version
-# zkagent 0.5.2 (artifact format 3) commit 218e90e
+# zkagent 0.6.0 (artifact format 3) commit f89e50a
 zkagent --json version
-# {"name":"zkagent","version":"0.5.2","format":3,"commit":"218e90e","dirty":false}
+# {"name":"zkagent","version":"0.6.0","format":3,"commit":"f89e50a","dirty":false}
 ```
 
 | field | what it answers |
