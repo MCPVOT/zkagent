@@ -191,6 +191,45 @@ pub fn check_disclosure(disclosure: &Disclosure, receipt: &Receipt) -> Result<()
     Ok(())
 }
 
+/// The verdict of one disclosure claim against a receipt, in a shape a host can print.
+///
+/// [`check_disclosure`] returns the refusal as a `Result`; a host that has to *report*
+/// the claim (accepted or not, which slot, which digest, why refused) needs the same
+/// fields either way. This carries them, and [`DisclosureVerdict::check`] is the only
+/// place that turns `check_disclosure`'s result into a verdict document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DisclosureVerdict {
+    /// True when the revealed leaf and its siblings walk to the receipt's `trace_root`.
+    pub accepted: bool,
+    /// The slot the claim names.
+    pub index: usize,
+    /// The digest the claim reveals.
+    pub leaf_digest: u64,
+    /// Why the claim was refused; `None` when it was accepted.
+    pub problem: Option<String>,
+}
+
+impl DisclosureVerdict {
+    /// Check `claim` against `receipt` and describe the outcome.
+    #[must_use]
+    pub fn check(claim: &Disclosure, receipt: &Receipt) -> Self {
+        match check_disclosure(claim, receipt) {
+            Ok(()) => Self {
+                accepted: true,
+                index: claim.index,
+                leaf_digest: claim.leaf_digest,
+                problem: None,
+            },
+            Err(why) => Self {
+                accepted: false,
+                index: claim.index,
+                leaf_digest: claim.leaf_digest,
+                problem: Some(why),
+            },
+        }
+    }
+}
+
 fn parse_hex32(value: &str, field: &str) -> Result<[u8; ROOT_BYTES], String> {
     let bytes =
         hex::decode(value).map_err(|e| format!("disclosure {field} is not valid hex: {e}"))?;

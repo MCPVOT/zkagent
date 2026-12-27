@@ -543,27 +543,38 @@ fn run() -> Result<ExitCode, String> {
             let receipt = zkagent_service::read_receipt(&receipt).map_err(|e| e.to_string())?;
             let proof: zkagent_service::ProofBytes =
                 zkagent_service::read_json(&proof).map_err(|e| e.to_string())?;
+            let claim: Option<zkagent_service::Disclosure> = match &disclosure {
+                Some(path) => Some(zkagent_service::read_json(path).map_err(|e| e.to_string())?),
+                None => None,
+            };
 
-            let outcome =
-                zkagent_service::verify(&keys, &policy, &receipt, &proof, now, seen.as_deref())
-                    .map_err(|e| e.to_string())?;
+            let outcome = zkagent_service::verify_with_disclosure(
+                &keys,
+                &policy,
+                &receipt,
+                &proof,
+                now,
+                seen.as_deref(),
+                claim.as_ref(),
+            )
+            .map_err(|e| e.to_string())?;
 
-            // The disclosure is a second, narrower claim. It is checked only when the proof
-            // itself was accepted, and it can still fail: a bundle can be honest about its
-            // totals and the extra claim about one action can be false. Refusing here, with a
-            // separate line, keeps the two verdicts from being confused for each other.
-            if let Some(path) = disclosure {
-                let claim: zkagent_service::Disclosure =
-                    zkagent_service::read_json(&path).map_err(|e| e.to_string())?;
-                match zkagent_service::check_disclosure(&claim, &receipt) {
-                    Ok(()) => eprintln!(
+            // The disclosure is a second, narrower claim. The service checks it only when
+            // the proof itself was accepted, and records the execution id only when both
+            // accept — a refused disclosure never spends the id. Refusing on a separate
+            // line keeps the two verdicts from being confused for each other.
+            if let Some(d) = &outcome.disclosure {
+                if d.accepted {
+                    eprintln!(
                         "disclosure ACCEPT: slot {} with digest {} is in the attested set",
-                        claim.index, claim.leaf_digest
-                    ),
-                    Err(why) => {
-                        eprintln!("disclosure REJECT: {why}");
-                        return Ok(ExitCode::from(1));
-                    }
+                        d.index, d.leaf_digest
+                    );
+                } else {
+                    eprintln!(
+                        "disclosure REJECT: {}",
+                        d.problem.as_deref().unwrap_or("the disclosure was refused")
+                    );
+                    return Ok(ExitCode::from(1));
                 }
             }
 

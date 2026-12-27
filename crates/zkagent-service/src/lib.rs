@@ -53,12 +53,13 @@ pub use ceremony::{
     ceremony_contribute, ceremony_init, ceremony_verify, keys_contribute, keys_finish, keys_init,
     CeremonyOutcome,
 };
-pub use disclosure::{check_disclosure, disclose, Disclosure, PathStep};
+pub use disclosure::{check_disclosure, disclose, Disclosure, DisclosureVerdict, PathStep};
 pub use error::ServiceError;
 pub use ops::{
     authorize, load_keys, prove, prove_with_keys, read_actions, read_json, read_receipt,
-    read_signed_policy, resolve_authority, setup, setup_random, verify, write_json, AuthorityKey,
-    PolicySpec, ResolvedAuthority, SetupOutcome, VerifyOutcome,
+    read_signed_policy, resolve_authority, setup, setup_random, verify, verify_with_disclosure,
+    write_json, AuthorityKey, PolicySpec, ResolvedAuthority, SetupOutcome, VerifyDisclosureOutcome,
+    VerifyOutcome,
 };
 pub use session::{merkle_root, verify_session, SessionOutcome, ZERO_ROOT};
 // Re-exported so a host needs ONE dependency, not three, to read a verdict.

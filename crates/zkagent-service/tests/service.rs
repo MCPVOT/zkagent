@@ -145,6 +145,108 @@ fn a_replay_is_refused_when_state_is_used() {
 }
 
 #[test]
+fn a_refused_disclosure_does_not_spend_the_execution_id() {
+    let dir = workspace();
+    let (keys, policy_path, receipt_path, proof_path) = full_flow(dir.path());
+    let seen = dir.path().join("seen.json");
+
+    let receipt = read_receipt(&receipt_path).expect("receipt");
+    let proof = zkagent_service::read_json(&proof_path).expect("proof");
+
+    let honest = zkagent_service::disclose(&actions(), 0, &receipt).expect("disclose");
+    let mut tampered = honest.clone();
+    tampered.leaf_digest = 12;
+
+    let refused = zkagent_service::verify_with_disclosure(
+        &keys,
+        &policy_path,
+        &receipt,
+        &proof,
+        Some(1_600),
+        Some(&seen),
+        Some(&tampered),
+    )
+    .expect("verify");
+    assert!(refused.accepted(), "the proof itself is valid");
+    let d = refused
+        .disclosure
+        .expect("a disclosure verdict is reported");
+    assert!(!d.accepted, "the tampered digest must be refused");
+    assert!(d.problem.is_some());
+    assert!(
+        !refused.recorded,
+        "a refused disclosure must not record the id"
+    );
+    assert!(
+        !seen.exists(),
+        "a refused disclosure must not write the replay ledger"
+    );
+
+    // The retry with the honest disclosure must accept: the refused attempt did not spend
+    // the execution id.
+    let accepted = zkagent_service::verify_with_disclosure(
+        &keys,
+        &policy_path,
+        &receipt,
+        &proof,
+        Some(1_600),
+        Some(&seen),
+        Some(&honest),
+    )
+    .expect("verify");
+    assert!(accepted.accepted());
+    assert!(accepted.recorded, "the accepted execution must be recorded");
+    assert!(accepted.disclosure.expect("verdict").accepted);
+
+    // And the replay gate still holds afterwards.
+    let replay = verify(
+        &keys,
+        &policy_path,
+        &receipt,
+        &proof,
+        Some(1_600),
+        Some(&seen),
+    )
+    .expect("verify");
+    assert!(matches!(
+        replay.verdict,
+        Verdict::Reject(zkagent_service::RejectReason::AlreadyAccepted(1001))
+    ));
+}
+
+#[test]
+fn a_disclosure_is_not_checked_against_a_rejected_proof() {
+    let dir = workspace();
+    let (keys, policy_path, receipt_path, proof_path) = full_flow(dir.path());
+    let seen = dir.path().join("seen.json");
+
+    let receipt = read_receipt(&receipt_path).expect("receipt");
+    let proof = zkagent_service::read_json(&proof_path).expect("proof");
+    let honest = zkagent_service::disclose(&actions(), 0, &receipt).expect("disclose");
+
+    // A receipt the proof does not commit to: the proof verdict is a rejection, and the
+    // disclosure must not be checked or reported against it.
+    let mut other = receipt.clone();
+    other.execution_id = 9_999;
+    let outcome = zkagent_service::verify_with_disclosure(
+        &keys,
+        &policy_path,
+        &other,
+        &proof,
+        Some(1_600),
+        Some(&seen),
+        Some(&honest),
+    )
+    .expect("verify");
+    assert!(!outcome.accepted());
+    assert!(
+        outcome.disclosure.is_none(),
+        "no disclosure verdict for a proof that did not accept"
+    );
+    assert!(!outcome.recorded);
+}
+
+#[test]
 fn an_unreadable_state_file_fails_closed() {
     let dir = workspace();
     let (keys, policy_path, receipt_path, proof_path) = full_flow(dir.path());

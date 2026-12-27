@@ -38,6 +38,12 @@ zkagent verify --keys keys/ --policy policy.json --receipt receipt.json --proof 
 A failed disclosure exits 1 even when the proof is valid, because the two are different claims:
 the bundle can be honest about its totals while the extra claim about one action is false.
 
+**Ordering with the replay gate.** The disclosure is checked only when the proof itself was
+accepted, and the execution id is recorded in `--seen` only when **both** claims accept
+(`zkagent_service::verify_with_disclosure`). A refused disclosure therefore exits 1 without
+spending the id: the corrected retry still verifies, instead of being answered
+`already_accepted` about a command that rejected.
+
 ## Cost — measured, not estimated
 
 | what | before | with disclosure |
