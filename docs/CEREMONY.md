@@ -68,8 +68,9 @@ hash. Write both down; the transcript is evidence, not a proof.
 ```
 
 A host that pins `vk_sha256` sees a re-generated or substituted key pair in one
-comparison; the "single-party" line is the honest label until the ceremony
-below is run and the flag becomes `ceremony:<id>`.
+comparison; the "single-party" line is the honest label; no code path changes it after a
+ceremony — a host that pins `vk_sha256` is how a re-generated or substituted
+key pair is noticed.
 
 ## Steps (automated by `zkagent ceremony`)
 
@@ -122,7 +123,8 @@ Groth16, not just self-consistent.
   re-checks numbering, the hash chain and that the table matches the last entry, and JSON
   round-trips.
 - **In place now:** the `zkagent ceremony` CLI over that machinery —
-  `ceremony init --table pot.bin --transcript transcript.json [--len 8192]`,
+  `ceremony init --table pot.bin --transcript transcript.json [--len 16384]`
+  (`--len` takes 2..=131,072, `MAX_TABLE_POWERS`; phase 2 needs at least 2n − 1 = 16,383),
   `ceremony contribute --table … --transcript … --contributor NAME [--note TEXT]`
   (a fresh tau from OS entropy; nothing is written if the pairing check fails),
   `ceremony verify --table … --transcript …` (exit 0 accept, 1 reject with the problems
@@ -205,7 +207,7 @@ and catch a broken path before a real run. `zkagent 0.6.0`, release build, 50 % 
 
 | step | time | notes |
 |---|---|---|
-| `ceremony init` (16,384 powers) | < 1 s | `pot.bin` 1,572,872 B, transcript 1,031 B |
+| `ceremony init` (16,384 powers) | < 1 s | `pot.bin` 1,572,872 B, transcript 19 B (no entries yet) |
 | `ceremony contribute` × 3 | 12–13 s each | one fresh τ from OS entropy; transcript +1 entry |
 | `ceremony verify` | 4 s | pairing consistency + transcript chain |
 | `ceremony init-keys` | 36 s | QAP evaluations for the 7,442 constraints; a later run on the same table loads `<keys>.qap` (a quiet-host re-measure on 2026-12-27: 3.7 s cold / 3.1 s warm, `docs/MEASUREMENTS.md`) |

@@ -139,7 +139,7 @@ actions nor the tool payloads.** That is what `zkagent` implements.
 ```
 Policy  { max_amount, max_per_action, expires_at, chain_id, allowed_targets[] }
 Action  { target, amount, trace_digest }              // PRIVATE
-Receipt { total_amount, action_count, completed_at, chain_id }   // public
+Receipt { total_amount, action_count, completed_at, chain_id, execution_id, trace_root }   // public
 Proof   { Groth16 proof over the public inputs }
 ```
 
@@ -221,14 +221,16 @@ that disagree here reject every honest proof.
 
 1. **Format version** — a proof from a different circuit must not be
    misinterpreted byte-for-byte.
-2. **Public-input binding** — recompute the inputs from *our* policy and
+2. **Authority signature** — Ed25519 over `SHA256(domain ‖ canonical policy)`.
+   Without it, an agent mints its own generous policy and proves conformance to
+   that. It runs *before* the binding on purpose: a tampered policy fails the
+   binding too, and binding-first reported forgery as a generic mismatch.
+3. **Chain + freshness** — receipt chain equals policy chain; the policy was not
+   expired at completion; a receipt dated in the verifier's future is refused;
+   the execution id must not be 0 (defence in depth — the circuit refuses it).
+4. **Public-input binding** — recompute the inputs from *our* policy and
    receipt and compare to the artifact's. Without this, a valid proof about
    different values replays.
-3. **Authority signature** — Ed25519 over `SHA256(domain ‖ canonical policy)`.
-   Without it, an agent mints its own generous policy and proves conformance to
-   that.
-4. **Chain + freshness** — receipt chain equals policy chain; the policy was not
-   expired at completion; a receipt dated in the verifier's future is refused.
 5. **Groth16 verification** — the part that carries the private execution.
 
 Steps 2–4 are cheap and off-circuit, and they are *not* redundant with the
@@ -238,7 +240,7 @@ specific policy is authorised".
 ### 4.5.1 The verdict surface — a decision, not a sentence
 
 A verification ends in a `Verdict`: `Accept`, or `Reject(RejectReason)` where
-`RejectReason` is one of nine variants. Two things leave the process:
+`RejectReason` is one of ten variants. Two things leave the process:
 
 * **The exit code**, unchanged since v0: `0` accept, `1` reject, `2` could not
   verify (a missing block, an unparseable file). "Could not verify" is never
@@ -457,8 +459,8 @@ the proof bytes unchanged. Same measurement, same machine:
 
 An independent implementation probe of the same statement shape
 (`05-rust-implementation-design.md`) measured a smaller circuit (2162
-constraints — it predates the `pub_u64` range-binding, which is what makes this
-one 3265) and its release-profile timings are the useful reference for what
+constraints — it predates the `pub_u64` range-binding, which is part of why this
+one is 7,442 now) and its release-profile timings are the useful reference for what
 release optimisations buy:
 
 | Metric | Laptop (release) | Droplet 2 vCPU (release) |
@@ -486,7 +488,7 @@ crates/zkagent-core        policy.rs   canonical encoding, invariants, tests
                            receipt.rs  violations, reference semantics
                            authority.rs Ed25519 policy signature
                            replay.rs   persistent set of accepted execution ids
-crates/zkagent-proofs      circuit.rs  C1–C8, public-input order
+crates/zkagent-proofs      circuit.rs  C1–C9, public-input order
                            prover.rs   setup, prove, artifact format
 crates/zkagent-verifier    lib.rs      pure verification: steps, verdicts
 crates/zkagent-service     ops.rs      the four operations over files
@@ -583,7 +585,7 @@ Measured on 2026-10-27, not assumed.
 | Fact | Value | Consequence |
 |---|---|---|
 | CPU / RAM | 2 vCPU / ~3 GB | proving must stay single-threaded and < ~1 GB peak |
-| Disk | 20 GB free | a 479 KB proving key is fine; a zkVM's multi-GB artifacts are not |
+| Disk | 20 GB free | a 1.4 MB proving key is fine; a zkVM's multi-GB artifacts are not |
 | Rust | 1.98.1 | newer than the laptop's 1.97.1; same code builds on both |
 | cargo registry cache | 444 MB | vendorable; offline builds are already the norm there |
 | Firecrawl | CLI 1.26.3, working (scraped zk podcast live) | research passes are cheap and real |

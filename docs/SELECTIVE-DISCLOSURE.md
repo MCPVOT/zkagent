@@ -105,4 +105,4 @@ which is a format change for the same reason as above.
 - `crates/zkagent-service/src/disclosure.rs` — the artifact, `disclose`, `check_disclosure`
 - `crates/zkagent-cli` — `disclose` subcommand, `verify --disclosure`
 - tests: 6 in `merkle.rs` (every slot, tampered sibling, flipped side, padded slot, short path),
-  5 in `crates/zkagent-cli/tests/disclosure.rs`
+  6 in `crates/zkagent-cli/tests/disclosure.rs`

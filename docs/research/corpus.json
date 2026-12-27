@@ -46,7 +46,7 @@
       "status": "current",
       "slices": ["implementation"],
       "sources_checked": "2026-10-27",
-      "notes": "Numbers measured on an arkworks 0.6.0 probe tree; the shipped circuit is 3 333 constraints / 15 public inputs, not the 2 162 / 9 recorded here."
+      "notes": "Numbers measured on an arkworks 0.6.0 probe tree; the probe circuit is 2 162 constraints / 9 public inputs and predates the shipped one (7 442 constraints / 16 public inputs at v0.6.0)."
     },
     {
       "id": "06",

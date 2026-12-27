@@ -1,6 +1,6 @@
 # Research corpus
 
-Nine reports, each owning a slice. This index exists so a reader can tell what a
+Ten reports, each owning a slice. This index exists so a reader can tell what a
 report **establishes**, which decision it drove, and what it **does not** prove —
 because a cited report still only covers its slice.
 

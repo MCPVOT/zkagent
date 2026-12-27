@@ -44,7 +44,7 @@ crosses is a proof over them.
 | ledger row | tool name, cost, target, `sha256(canonical args)` | **private** |
 | keys | `vk.bin` public · `authority.hex` and `pk.bin` never shared | mixed |
 
-Public inputs are 16: eight for the policy, eight for the receipt. They are the only numbers the
+Public inputs are 16: eleven for the policy (three scalars and the eight allowed targets) and five for the receipt (completed_at, total_amount, action_count, execution_id, trace_root). They are the only numbers the
 verifier sees besides the proof, which is why `total_amount` and `action_count` are checkable while
 the actions are not.
 
@@ -57,8 +57,8 @@ the actions are not.
 | exit | verdict | meaning |
 | --- | --- | --- |
 | 0 | `accept` | the proof verifies against this policy, receipt and key |
-| 1 | `reject` | verified and refused: `public_input_mismatch`, `cap_exceeded`, `already_accepted` |
-| 2 | `could not verify` | the verifier itself could not run: unreadable artifact, wrong key, bad format |
+| 1 | `reject` | verified and refused: `public_input_mismatch`, `unauthorised_policy`, `already_accepted`, and the other seven reason codes |
+| 2 | `could not verify` | the verifier itself could not run: an unreadable file, a missing block, an I/O error |
 
 Exit 2 is not a rejection. A caller that treats "could not verify" as "rejected" will reject honest
 work the moment a key is missing, and a caller that treats it as "accepted" will pass a forgery.

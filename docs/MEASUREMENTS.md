@@ -331,7 +331,7 @@ was moved aside, so `<keys>.qap` is present:
 
 Cold writes `<keys>.qap` (1,186,992 B: 64-byte table fingerprint + QAP bytes); with the cache
 present `keys_init` loads the evaluations instead of running `qap_evaluations`. The cache is
-worth **~0.6 s of 3.7 s (≈15 %)**: `KeyComponents::initialize` (the scalar multiplications
+worth **~0.6 s of 3.7 s (≈16 %)**: `KeyComponents::initialize` (the scalar multiplications
 over the key queries) dominates the command. The earlier `init-keys` 19.1 s → 11.0 s
 batch-mul figure was measured on 2 pinned cores with `taskset`, not under this wrapper, so
 the absolute times are not comparable round for round.
