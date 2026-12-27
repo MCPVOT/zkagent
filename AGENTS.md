@@ -68,6 +68,32 @@ Those two catch interface drift that unit tests cannot.
 - Do not merge with a red check, even as the administrator: the branch protection exists because
   that merge is easy to rationalise.
 
+## Engineering lessons (2026-12-27 review)
+
+Rules the codebase review (`docs/REVIEW-2026-12-27.md`) paid for. Keep them when touching the
+same paths.
+
+- **Bound a length prefix before allocating.** Every `from_bytes` in
+  `zkagent-proofs::ceremony` parses a `u64` count out of a file another party wrote.
+  `Vec::with_capacity(n)` on a hostile `n` (`u64::MAX / 2`) panics `capacity overflow`, or
+  OOM-aborts, before a single point is decoded — reachable from `ceremony verify`,
+  `contribute-keys`, `finish` and `keys_init` (the `<keys>.qap` cache). `take_count(c,
+  entry_bytes)` is the pattern: `checked_mul`, compare with `c.len()`, then allocate. A
+  hostile artifact is an `Err`, never a panic.
+- **Record state last.** `verify_with_disclosure` writes the replay id only when the proof
+  and any disclosure both accepted. Recording on the proof accept and refusing the
+  disclosure afterwards burns the id: the corrected retry is told `already_accepted` about
+  a command that answered reject.
+- **A second claim is checked only against an accepted answer.** The disclosure is checked
+  when the proof accepted and not otherwise. The CLI used to check it against a rejected
+  proof and print `disclosure ACCEPT` beside `REJECT`.
+- **If two shells would have to agree, the rule belongs in `zkagent-service`.** The CLI
+  and the MCP server now both call `verify_with_disclosure`; before, one checked the
+  disclosure only on accept and the other always.
+- **A guard test must fail on the old code.** Mutation-check it before believing it: the
+  QAP cache tamper test fails when the fingerprint comparison is removed, and the parser
+  tests panic with `capacity overflow` without `take_count`.
+
 ## Attribution
 
 `.mailmap` merges git identities so one person is one author. `.git-blame-ignore-revs` keeps a
