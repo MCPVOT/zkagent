@@ -76,3 +76,8 @@ that file in the same PR.
 
 ## EVO-X2 host safety (2026-12-25)
 Never use max CPU or RAM. Run every heavy build/test/compile/media command through `evox2-build-run ...` (CPUQuota=50%, MemoryHigh=6G, MemoryMax=8G, CARGO_BUILD_JOBS=1, RUST_TEST_THREADS=1); one heavy job at a time, never beside browser/Chromium automation or local LLM; check `sensors | grep Tctl` first. If the 2 s / 87 C thermal guard pauses or kills anything, stop and report — never raise quotas/threads or retry uncapped without Aldo. Full rules: repo AGENTS.md and skill evox2-build-thermal-firebreak.
+
+## Recurring loops (`/loop`) — Hermes 1.1.1
+- `/loop` is for **in-session timed re-runs** (each wakeup is a normal user-role turn reading fresh state). Use **cron** (`cronjob_manage` / `ofcrm-*.timer`) for unattended or cross-restart schedules, and `/goal` for one objective with a done condition.
+- **One loop per session.** Fixed intervals floor 30s (use >=5m for status checks); omit the interval for self-paced 60–900s backoff on idle waits. Always set a stop plan: `--times N`, `--until <condition>`, or end the wakeup reply with `LOOP_COMPLETE` on its own line; default backstop `loops.max_ticks=100`.
+- Manage with `/loop status`, `/loop pause`, `/loop resume`, `/loop stop`. Never loop the droplet browser lane, OnlyFans presence/billing flows, heavy builds, headless Chromium or local LLM on EVO-X2; every tick costs a full turn. Load skill `hermes-loops`; full guide `Reports/HERMES-LOOPS-RECURRING-2026-12-26.html`.
