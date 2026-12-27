@@ -83,11 +83,18 @@ fn outcome_for(
     })
 }
 
+/// Largest table `ceremony_init` will build, in powers.
+///
+/// The 7,442-constraint circuit needs 16,384 (`2n − 1` for its 8,192 domain); 131,072 is
+/// eight times that and about 25 MB of points. Without a cap a typo (`--len 163840000`) or
+/// a hostile MCP argument asks the process for tens of gigabytes and OOMs it.
+pub const MAX_TABLE_POWERS: usize = 131_072;
+
 /// Start a table of `len` powers and an empty transcript.
 ///
-/// `len` must be at least 2. A table shorter than phase 2 needs (`2n − 1` powers for an
-/// evaluation domain of `n` — 16,383 for this circuit's 8,192 domain) can still be
-/// contributed to and verified; `keys_init` refuses it.
+/// `len` must be at least 2 and at most [`MAX_TABLE_POWERS`]. A table shorter than phase 2
+/// needs (`2n − 1` powers for an evaluation domain of `n` — 16,383 for this circuit's
+/// 8,192 domain) can still be contributed to and verified; `keys_init` refuses it.
 ///
 /// Refuses to overwrite an existing table or transcript: a mistyped re-init would destroy a
 /// table a contributor has already worked on.
@@ -100,6 +107,11 @@ pub fn ceremony_init(
         return Err(ServiceError::Verification(
             "a powers-of-tau table needs at least two entries".to_string(),
         ));
+    }
+    if len > MAX_TABLE_POWERS {
+        return Err(ServiceError::Verification(format!(
+            "a table of {len} powers is over the {MAX_TABLE_POWERS}-power limit this build will build"
+        )));
     }
     for path in [table_path, transcript_path] {
         if path.exists() {
@@ -412,5 +424,20 @@ mod tests {
         fs::write(&table, &bytes).unwrap();
         let checked = ceremony_verify(&table, &transcript);
         assert!(checked.is_err() || !checked.unwrap().ok);
+    }
+
+    #[test]
+    fn a_table_over_the_power_cap_is_refused_before_anything_is_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let table = dir.path().join("pot.bin");
+        let transcript = dir.path().join("transcript.json");
+        let err = ceremony_init(&table, &transcript, MAX_TABLE_POWERS + 1)
+            .expect_err("a table over the cap must be refused");
+        assert!(err.to_string().contains("power limit"), "{err}");
+        assert!(!table.exists(), "a refused init must not create the table");
+        assert!(
+            !transcript.exists(),
+            "a refused init must not create the transcript"
+        );
     }
 }

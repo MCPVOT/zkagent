@@ -298,7 +298,7 @@ fn tool_schemas() -> Vec<Value> {
                 "type": "object",
                 "properties": {
                     "keys_dir": { "type": "string", "description": "Directory to write the key pair into." },
-                    "seed": { "type": "integer", "description": "Setup RNG seed. Fixed seeds are for tests only." }
+                    "seed": { "type": "integer", "description": "DEMO ONLY: 64-bit setup seed. The key pair is reproducible by anyone who knows it; omit for an OS-entropy setup." }
                 },
                 "required": ["keys_dir"]
             }
@@ -476,7 +476,8 @@ fn tool_setup(args: &Value) -> Result<Value, RpcError> {
     // No default seed: a default of 7 made every default key pair publicly reproducible,
     // which hands the trapdoor to anyone who bothers to regenerate it. Callers who pass a
     // seed get the deterministic, test-only path and are told so in the outcome.
-    let outcome = match opt_u64(args, "seed") {
+    let seed = opt_u64(args, "seed");
+    let outcome = match seed {
         Some(seed) => zkagent_service::setup(&keys_dir, seed),
         None => zkagent_service::setup_random(&keys_dir),
     }
@@ -484,14 +485,23 @@ fn tool_setup(args: &Value) -> Result<Value, RpcError> {
         code: -32000,
         message: e.to_string(),
     })?;
-    Ok(ok(json!({
+    let mut payload = json!({
         "keys_dir": outcome.keys_dir.display().to_string(),
         "verifying_key_bytes": outcome.verifying_key_bytes,
         "proving_key_bytes": outcome.proving_key_bytes,
         "vk_sha256": outcome.vk_sha256,
         "pk_sha256": outcome.pk_sha256,
         "note": "single-party trusted setup; not a ceremony"
-    })))
+    });
+    if seed.is_some() {
+        // The CLI prints this warning to stderr; the tool payload has to carry it too,
+        // or a harness that only reads structuredContent never learns the key is a demo.
+        payload["used_demo_key"] = json!(true);
+        payload["warning"] = json!(
+            "seeded setup is reproducible by anyone who knows the seed; use it for tests only"
+        );
+    }
+    Ok(ok(payload))
 }
 
 fn tool_authorize(args: &Value) -> Result<Value, RpcError> {
@@ -975,6 +985,39 @@ mod tests {
         assert!(response["error"]["message"]
             .as_str()
             .is_some_and(|m| m.contains("keys_dir")));
+    }
+
+    #[test]
+    fn a_seeded_setup_is_flagged_as_a_demo_key() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let keys = dir.path().join("seeded");
+        let seeded = handle(&json!({
+            "jsonrpc": "2.0", "id": 5, "method": "tools/call",
+            "params": { "name": "zkagent_setup",
+                        "arguments": { "keys_dir": keys.display().to_string(), "seed": 7 } }
+        }))
+        .expect("tools/call is answered");
+        assert_eq!(seeded["result"]["isError"], json!(false), "{seeded}");
+        let payload = &seeded["result"]["structuredContent"];
+        assert_eq!(payload["used_demo_key"], json!(true), "{seeded}");
+        assert!(
+            payload["warning"]
+                .as_str()
+                .is_some_and(|w| w.contains("reproducible")),
+            "a seeded setup must carry the demo warning: {seeded}"
+        );
+
+        // An OS-entropy setup carries no demo flag or warning.
+        let fresh = dir.path().join("fresh");
+        let random = handle(&json!({
+            "jsonrpc": "2.0", "id": 6, "method": "tools/call",
+            "params": { "name": "zkagent_setup",
+                        "arguments": { "keys_dir": fresh.display().to_string() } }
+        }))
+        .expect("tools/call is answered");
+        let payload = &random["result"]["structuredContent"];
+        assert!(payload.get("used_demo_key").is_none(), "{random}");
+        assert!(payload.get("warning").is_none(), "{random}");
     }
 
     /// The whole point of the cache, through the tool surface a harness uses:

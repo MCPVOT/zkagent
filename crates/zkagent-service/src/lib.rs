@@ -51,7 +51,7 @@ pub mod wire;
 pub use bundle::{publish, verify_bundle, PublishedBundle};
 pub use ceremony::{
     ceremony_contribute, ceremony_init, ceremony_verify, keys_contribute, keys_finish, keys_init,
-    CeremonyOutcome,
+    CeremonyOutcome, MAX_TABLE_POWERS,
 };
 pub use disclosure::{check_disclosure, disclose, Disclosure, DisclosureVerdict, PathStep};
 pub use error::ServiceError;

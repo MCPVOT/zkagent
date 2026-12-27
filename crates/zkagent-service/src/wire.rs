@@ -52,7 +52,8 @@ impl PolicyJson {
     ///
     /// # Errors
     /// Returns the policy's own validation error when the fields do not form a
-    /// legal policy (empty allow-list, zero caps, too many targets).
+    /// legal policy (empty allow-list, a per-action cap over the total, too many
+    /// targets, a target that is the padding sentinel).
     pub fn to_policy(&self) -> Result<Policy, String> {
         Policy::new(
             self.max_amount,

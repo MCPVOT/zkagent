@@ -147,7 +147,8 @@ pub enum PolicyError {
         /// The total cap.
         max_amount: u64,
     },
-    /// A target used the value reserved as the padding sentinel.
+    /// The allow-list is empty: every action would be forbidden, and the circuit's padding
+    /// rule (it repeats the first entry) would have nothing to repeat.
     EmptyAllowList,
     /// A required condition on the policy was violated.
     Violation(String),
