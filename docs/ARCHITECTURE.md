@@ -279,7 +279,7 @@ must parse English cannot tell "re-prove against the right receipt" from
 
 | Adversary | Capability | What stops it |
 |---|---|---|
-| **Malicious agent** | Owns the witness, wants a receipt for an out-of-policy execution | The circuit. There is no witness that satisfies C1–C7 for an execution that broke them, assuming the proof system is sound. |
+| **Malicious agent** | Owns the witness, wants a receipt for an out-of-policy execution | The circuit. There is no witness that satisfies C1–C9 for an execution that broke them, assuming the proof system is sound. |
 | **Malicious agent (policy forgery)** | Mints its own policy with huge caps | Step 3: the verifier only accepts a policy signed by the human's key. |
 | **Replay across executions** | Re-presents an old proof against a new receipt | Step 2 binds the public inputs; a different receipt changes `receipt_total`/`completed_at`, so the old proof no longer matches. |
 | **Replay across policies** | Presents a proof about policy A as if for policy B | Step 2 again: the inputs include the policy fields. There is no nonce in v0 — see §5.4. |
@@ -628,7 +628,7 @@ tree without copying any content.
 ## 11. Roadmap
 
 ### v0 — now (private) ✅
-* circuit C1–C7, prover, verifier, CLI, negative test suite
+* circuit C1–C9, prover, verifier, CLI, negative test suite
 * loop-learning ledger with a real consumer
 * research corpus with per-claim citations
 
